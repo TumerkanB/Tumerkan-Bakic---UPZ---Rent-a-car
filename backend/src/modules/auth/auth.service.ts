@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { RowDataPacket } from 'mysql2/promise';
 import { env } from '../../config/env.js';
-import { pool } from '../../db/pool.js';
+import { pool, withDbSession } from '../../db/pool.js';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors/AppError.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -130,6 +130,46 @@ export async function changeStaffPassword(
 
   const hash = await bcrypt.hash(newPassword, 12);
   await pool.query(`UPDATE \`user\` SET password = ? WHERE userID = ?`, [hash, userID]);
+
+  const permissions = await getRolePermissions(userRow.roleID);
+  const authUser: AuthUser = {
+    tokenType: 'staff',
+    userID: userRow.userID,
+    username: userRow.username,
+    email: userRow.email,
+    roleID: userRow.roleID,
+    roleName: userRow.roleName,
+    branchID: userRow.branchID,
+    branchName: userRow.branchName,
+    permissions,
+    mustChangePassword: false,
+  };
+
+  return { token: signStaffToken(authUser), user: authUser };
+}
+
+export async function updateStaffProfile(
+  userID: number,
+  email: string,
+): Promise<{ token: string; user: AuthUser }> {
+  await withDbSession(userID, async (conn) => {
+    await conn.query('UPDATE `user` SET email = ? WHERE userID = ?', [email, userID]);
+  });
+
+  const [rows] = await pool.query<UserRow[]>(
+    `SELECT u.userID, u.username, u.password, u.email, u.roleID, r.roleName,
+            u.branchID, br.branchName
+     FROM \`user\` u
+     JOIN \`role\` r ON r.roleID = u.roleID
+     LEFT JOIN branch br ON br.branchID = u.branchID
+     WHERE u.userID = ?
+     LIMIT 1`,
+    [userID],
+  );
+  const userRow = rows[0];
+  if (!userRow) {
+    throw new NotFoundError('User not found');
+  }
 
   const permissions = await getRolePermissions(userRow.roleID);
   const authUser: AuthUser = {

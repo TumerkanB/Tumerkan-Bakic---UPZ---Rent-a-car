@@ -32,6 +32,14 @@ export const updateProfileSchema = z.object({
   }),
 });
 
+export const createClientReservationSchema = z.object({
+  carID: z.coerce.number().int().positive('Vehicle is required'),
+  startDate: z.string().trim().min(1, 'Pick-up date is required'),
+  endDate: z.string().trim().min(1, 'Return date is required'),
+  dropoffLocationID: z.coerce.number().int().positive().optional(),
+});
+
 export type UpdateUsernameInput = z.infer<typeof updateUsernameSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type CreateClientReservationInput = z.infer<typeof createClientReservationSchema>;

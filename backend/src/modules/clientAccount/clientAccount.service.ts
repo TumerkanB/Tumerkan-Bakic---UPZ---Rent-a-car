@@ -3,9 +3,9 @@ import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { env } from '../../config/env.js';
 import { pool, withTransaction } from '../../db/pool.js';
-import { ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError.js';
+import { ConflictError, NotFoundError, UnauthorizedError, BadRequestError } from '../../errors/AppError.js';
 import type { AuthClient } from '../../middleware/auth.js';
-import type { UpdateProfileInput } from './clientAccount.schema.js';
+import type { CreateClientReservationInput, UpdateProfileInput } from './clientAccount.schema.js';
 
 interface ClientProfileRow extends RowDataPacket {
   clientID: number;
@@ -277,4 +277,59 @@ export async function updateClientContact(
   };
 
   return { token: signClientToken(client), client };
+}
+
+function normalizeMysqlDateTime(value: string): string {
+  const localMatch = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (localMatch) {
+    return `${localMatch[1]} ${localMatch[2]}:${localMatch[3] ?? '00'}`;
+  }
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    throw new BadRequestError(`Invalid date/time: ${value}`);
+  }
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+export async function createClientReservation(clientID: number, input: CreateClientReservationInput) {
+  const startSql = normalizeMysqlDateTime(input.startDate);
+  const endSql = normalizeMysqlDateTime(input.endDate);
+
+  return withTransaction(null, async (conn) => {
+    const [carRows] = await conn.query<RowDataPacket[]>(
+      'SELECT carID, branchID FROM car WHERE carID = ?',
+      [input.carID],
+    );
+    const car = carRows[0];
+    if (!car) {
+      throw new NotFoundError('Vehicle not found');
+    }
+
+    let dropoffLocationID = input.dropoffLocationID;
+    if (!dropoffLocationID) {
+      const [dlRows] = await conn.query<RowDataPacket[]>(
+        `SELECT locationID
+         FROM dropofflocation
+         WHERE isActive = 1
+         ORDER BY (branchID = ?) DESC, locationID ASC
+         LIMIT 1`,
+        [car.branchID],
+      );
+      if (!dlRows[0]) {
+        throw new BadRequestError('No active drop-off location available');
+      }
+      dropoffLocationID = Number(dlRows[0].locationID);
+    }
+
+    await conn.query('CALL sp_create_reservation(?, ?, ?, ?, ?, ?, @p_reservationID)', [
+      clientID,
+      input.carID,
+      startSql,
+      endSql,
+      car.branchID,
+      dropoffLocationID,
+    ]);
+    const [[outRow]] = await conn.query<RowDataPacket[]>('SELECT @p_reservationID AS reservationID');
+    return { reservationID: Number(outRow?.reservationID) };
+  });
 }

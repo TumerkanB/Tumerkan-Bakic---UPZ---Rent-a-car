@@ -2,6 +2,7 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { FileUploader } from '../../components/ui/FileUploader';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import {
@@ -261,13 +262,16 @@ export function CountriesPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Flag URL or icon</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={flagUrl}
-                  onChange={(e) => setFlagUrl(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={flagUrl}
+                    onChange={(e) => setFlagUrl(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <FileUploader kind="flag" onUploaded={setFlagUrl} label="Upload" />
+                </div>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button

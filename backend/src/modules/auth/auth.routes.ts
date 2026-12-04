@@ -5,10 +5,12 @@ import { validate } from '../../middleware/validate.js';
 import {
   changeStaffPasswordSchema,
   loginBodySchema,
+  updateStaffProfileSchema,
   type ChangeStaffPasswordInput,
   type LoginInput,
+  type UpdateStaffProfileInput,
 } from './auth.schema.js';
-import { changeStaffPassword, loginUser } from './auth.service.js';
+import { changeStaffPassword, loginUser, updateStaffProfile } from './auth.service.js';
 
 export const authRouter = Router();
 
@@ -40,3 +42,14 @@ authRouter.post(
 authRouter.get('/me', authenticate, (req, res) => {
   res.json({ user: req.user });
 });
+
+authRouter.patch(
+  '/profile',
+  authenticate,
+  validate({ body: updateStaffProfileSchema }),
+  async (req, res) => {
+    const { email } = req.body as UpdateStaffProfileInput;
+    const result = await updateStaffProfile(req.user!.userID, email);
+    res.json(result);
+  },
+);

@@ -1,6 +1,6 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../db/pool.js';
-import { BadRequestError } from '../../errors/AppError.js';
+import { BadRequestError, NotFoundError } from '../../errors/AppError.js';
 import type { PublicCarsSearchQuery } from './publicCatalog.schema.js';
 
 interface CountryRow extends RowDataPacket {
@@ -346,4 +346,67 @@ export async function searchPublicCars(query: PublicCarsSearchQuery) {
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     },
   };
+}
+
+export async function getPublicCarDetail(carID: number, startDate?: string, endDate?: string) {
+  const startSql = startDate ? toMysqlDateTime(startDate) : null;
+  const endSql = endDate ? toMysqlDateTime(endDate) : null;
+
+  const dateExpr =
+    startSql && endSql
+      ? `fn_calculate_price(c.carID, ?, ?) AS periodTotalPrice,
+         fn_is_car_available(c.carID, ?, ?, NULL) AS isExactAvailable`
+      : `NULL AS periodTotalPrice, 1 AS isExactAvailable`;
+  const params = startSql && endSql ? [startSql, endSql, startSql, endSql, carID] : [carID];
+
+  const [carRows] = await pool.query<RowDataPacket[]>(
+    `SELECT c.carID, c.plate, c.color, c.fuelType, c.transmission, c.currentMileage, c.status,
+            mo.modelID, mo.modelName, b.brandID, b.brandName, b.logoUrl AS brandLogo,
+            m.manufacturerID, m.name AS manufacturerName, m.logoUrl AS manufacturerLogo,
+            cc.categoryID, cc.categoryName, cc.description AS categoryDescription, cc.depositAmount,
+            br.branchID, br.branchName, br.phone AS branchPhone,
+            ci.cityID AS pickupCityID, ci.cityName AS pickupCityName,
+            co.countryID AS pickupCountryID, co.countryName AS pickupCountryName,
+            fn_get_daily_rate(c.carID, CURDATE()) AS dailyRate,
+            ${dateExpr}
+     FROM car c
+     JOIN model mo ON mo.modelID = c.modelID
+     JOIN brand b ON b.brandID = mo.brandID
+     JOIN manufacturer m ON m.manufacturerID = b.manufacturerID
+     JOIN carcategory cc ON cc.categoryID = c.categoryID
+     JOIN branch br ON br.branchID = c.branchID
+     JOIN address a ON a.addressID = br.addressID
+     JOIN city ci ON ci.cityID = a.cityID
+     JOIN country co ON co.countryID = ci.countryID
+     WHERE c.carID = ? AND c.status <> 'Inactive' AND br.isActive = 1`,
+    params,
+  );
+
+  const car = carRows[0];
+  if (!car) {
+    throw new NotFoundError('Vehicle not found');
+  }
+
+  const [images] = await pool.query<RowDataPacket[]>(
+    `SELECT imageID, fileReference, caption, sortOrder, isPrimary
+     FROM carimage
+     WHERE carID = ?
+     ORDER BY isPrimary DESC, sortOrder ASC, imageID ASC`,
+    [carID],
+  );
+
+  const [dropoffLocations] = await pool.query<RowDataPacket[]>(
+    `SELECT dl.locationID AS dropoffLocationID, dl.locationName, dl.branchID, dl.dropoffFee,
+            br.branchName, ci.cityName, co.countryName
+     FROM dropofflocation dl
+     JOIN branch br ON br.branchID = dl.branchID
+     JOIN address a ON a.addressID = dl.addressID
+     JOIN city ci ON ci.cityID = a.cityID
+     JOIN country co ON co.countryID = ci.countryID
+     WHERE dl.isActive = 1 AND br.isActive = 1
+     ORDER BY (dl.branchID = ?) DESC, dl.locationName ASC`,
+    [car.branchID],
+  );
+
+  return { car, images, dropoffLocations };
 }

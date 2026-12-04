@@ -37,3 +37,10 @@ export function changeStaffPasswordRequest(
 export function fetchCurrentUser(): Promise<{ user: UserProfile }> {
   return apiRequest<{ user: UserProfile }>('/auth/me');
 }
+
+export function updateStaffProfileRequest(email: string): Promise<LoginResponse> {
+  return apiRequest<LoginResponse>('/auth/profile', {
+    method: 'PATCH',
+    body: { email },
+  });
+}

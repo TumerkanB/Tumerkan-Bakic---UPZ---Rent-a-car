@@ -1,4 +1,5 @@
 export const ROUTES = Object.freeze({
+  PROFILE: '/profile',
   HOME: '/',
   LOGIN: '/login',
   CHANGE_PASSWORD: '/change-password',
@@ -22,6 +23,14 @@ export const ROUTES = Object.freeze({
   DAMAGES: '/damages',
   FINES: '/fines',
   MAINTENANCE: '/maintenance',
+  PRICING_CATEGORIES: '/pricing/categories',
+  PRICING_PROMOS: '/pricing/promos',
+  PRICING_EXTRAS: '/pricing/extras',
+  AUDIT_LOGS: '/audit-logs',
+  SETTINGS: '/admin/settings',
+  TAX_RULES: '/admin/tax-rules',
+  CURRENCIES: '/admin/currencies',
+  USERS_ROLES: '/admin/users',
 });
 
 export const STORAGE_KEYS = Object.freeze({

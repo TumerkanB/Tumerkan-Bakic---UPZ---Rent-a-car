@@ -5,10 +5,17 @@ import { env } from '../../config/env';
 import { useToast } from './ToastContext';
 
 interface FileUploaderProps {
-  kind: 'image' | 'logo';
+  kind: 'image' | 'logo' | 'flag' | 'user-pic';
   onUploaded: (url: string) => void;
   label?: string;
 }
+
+const KIND_LABELS: Record<FileUploaderProps['kind'], string> = {
+  image: 'Image',
+  logo: 'Logo',
+  flag: 'Flag',
+  'user-pic': 'Photo',
+};
 
 export function FileUploader({ kind, onUploaded, label }: FileUploaderProps) {
   const { showError, showSuccess } = useToast();
@@ -38,7 +45,7 @@ export function FileUploader({ kind, onUploaded, label }: FileUploaderProps) {
       }
 
       onUploaded((payload as { url: string }).url);
-      showSuccess(`${kind === 'logo' ? 'Logo' : 'Image'} uploaded`);
+      showSuccess(`${KIND_LABELS[kind]} uploaded`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
@@ -52,7 +59,11 @@ export function FileUploader({ kind, onUploaded, label }: FileUploaderProps) {
       <input
         ref={inputRef}
         type="file"
-        accept={kind === 'logo' ? '.svg,.png,.webp,image/svg+xml,image/png,image/webp' : '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp'}
+        accept={
+          kind === 'logo' || kind === 'flag'
+            ? '.svg,.png,.webp,image/svg+xml,image/png,image/webp'
+            : '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp'
+        }
         onChange={handleFileChange}
         className="hidden"
       />

@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router';
+import { z } from 'zod';
+import { FileUploader } from '../../components/ui/FileUploader';
+import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { ApiError } from '../../lib/apiClient';
 import {
   createCar,
@@ -12,32 +18,67 @@ import {
   type CategoryItem,
 } from './fleetApi';
 
+const registerCarSchema = z.object({
+  brandID: z.string().optional(),
+  modelID: z.string().min(1, 'Model is required'),
+  categoryID: z.string().min(1, 'Category is required'),
+  branchID: z.string().min(1, 'Branch is required'),
+  plate: z.string().trim().min(2, 'Plate number is required').max(20),
+  color: z.string().trim().max(50).optional(),
+  fuelType: z.enum(['Gas', 'Diesel', 'Electric', 'Hybrid']),
+  transmission: z.enum(['Manual', 'Automatic']),
+  status: z.enum(['Available', 'Maintenance', 'Inactive']),
+  currentMileage: z.coerce.number().int().min(0, 'Mileage must be 0 or greater'),
+  insuranceExpiry: z.string().optional(),
+  registrationExpiry: z.string().optional(),
+  inspectionExpiry: z.string().optional(),
+  nextServiceDate: z.string().optional(),
+  nextServiceMileage: z.string().optional(),
+  initialImageUrl: z.string().trim().max(500).optional(),
+});
+
+type RegisterCarFormValues = z.input<typeof registerCarSchema>;
+
 export function RegisterCarPage() {
   const navigate = useNavigate();
+  const { showSuccess, showError } = useToast();
 
   const [catalog, setCatalog] = useState<CatalogDataResponse | null>(null);
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  const [brandID, setBrandID] = useState('');
-  const [modelID, setModelID] = useState('');
-  const [categoryID, setCategoryID] = useState('');
-  const [branchID, setBranchID] = useState('');
-  const [plate, setPlate] = useState('');
-  const [color, setColor] = useState('');
-  const [fuelType, setFuelType] = useState<'Gas' | 'Diesel' | 'Electric' | 'Hybrid'>('Gas');
-  const [transmission, setTransmission] = useState<'Manual' | 'Automatic'>('Manual');
-  const [status, setStatus] = useState<'Available' | 'Maintenance' | 'Inactive'>('Available');
-  const [currentMileage, setCurrentMileage] = useState('0');
-  const [insuranceExpiry, setInsuranceExpiry] = useState('');
-  const [registrationExpiry, setRegistrationExpiry] = useState('');
-  const [inspectionExpiry, setInspectionExpiry] = useState('');
-  const [nextServiceDate, setNextServiceDate] = useState('');
-  const [nextServiceMileage, setNextServiceMileage] = useState('');
-  const [initialImageUrl, setInitialImageUrl] = useState('');
+  const {
+    register,
+    watch,
+    setValue,
+    handleSubmit,
+    formState: { errors, isSubmitting, isDirty },
+  } = useForm<RegisterCarFormValues>({
+    resolver: zodResolver(registerCarSchema),
+    defaultValues: {
+      brandID: '',
+      modelID: '',
+      categoryID: '',
+      branchID: '',
+      plate: '',
+      color: '',
+      fuelType: 'Gas',
+      transmission: 'Manual',
+      status: 'Available',
+      currentMileage: 0,
+      insuranceExpiry: '',
+      registrationExpiry: '',
+      inspectionExpiry: '',
+      nextServiceDate: '',
+      nextServiceMileage: '',
+      initialImageUrl: '',
+    },
+  });
 
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  useUnsavedChanges(isDirty);
+
+  const selectedBrandId = watch('brandID');
 
   useEffect(() => {
     Promise.all([fetchCatalogData(), fetchBranches(), fetchCategories()])
@@ -46,42 +87,42 @@ export function RegisterCarPage() {
         setBranches(brRes.items.filter((b) => b.isActive === 1));
         setCategories(catRes.items);
       })
-      .catch(() => setError('Failed to load form options'));
+      .catch(() => setServerError('Failed to load form options'));
   }, []);
 
   const filteredModels = useMemo(() => {
     if (!catalog) return [];
-    if (!brandID) return catalog.models;
-    return catalog.models.filter((m) => m.brandID === Number(brandID));
-  }, [catalog, brandID]);
+    if (!selectedBrandId) return catalog.models;
+    return catalog.models.filter((m) => m.brandID === Number(selectedBrandId));
+  }, [catalog, selectedBrandId]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSubmitting(true);
+  async function onSubmit(raw: RegisterCarFormValues) {
+    setServerError(null);
+    const parsed = registerCarSchema.parse(raw);
     try {
       await createCar({
-        modelID: Number(modelID),
-        categoryID: Number(categoryID),
-        branchID: Number(branchID),
-        plate: plate.trim(),
-        color: color.trim() || null,
-        fuelType,
-        transmission,
-        status,
-        currentMileage: Number(currentMileage),
-        insuranceExpiry: insuranceExpiry || null,
-        registrationExpiry: registrationExpiry || null,
-        inspectionExpiry: inspectionExpiry || null,
-        nextServiceDate: nextServiceDate || null,
-        nextServiceMileage: nextServiceMileage ? Number(nextServiceMileage) : null,
-        initialImageUrl: initialImageUrl.trim() || null,
+        modelID: Number(parsed.modelID),
+        categoryID: Number(parsed.categoryID),
+        branchID: Number(parsed.branchID),
+        plate: parsed.plate,
+        color: parsed.color || null,
+        fuelType: parsed.fuelType,
+        transmission: parsed.transmission,
+        status: parsed.status,
+        currentMileage: parsed.currentMileage,
+        insuranceExpiry: parsed.insuranceExpiry || null,
+        registrationExpiry: parsed.registrationExpiry || null,
+        inspectionExpiry: parsed.inspectionExpiry || null,
+        nextServiceDate: parsed.nextServiceDate || null,
+        nextServiceMileage: parsed.nextServiceMileage ? Number(parsed.nextServiceMileage) : null,
+        initialImageUrl: parsed.initialImageUrl || null,
       });
+      showSuccess('Vehicle registered successfully');
       navigate(ROUTES.CARS_MANAGE);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to register car');
-    } finally {
-      setSubmitting(false);
+      const msg = err instanceof ApiError ? err.message : 'Unable to register car';
+      setServerError(msg);
+      showError(msg);
     }
   }
 
@@ -92,24 +133,23 @@ export function RegisterCarPage() {
         <p className="text-sm text-slate-500">Add a vehicle to the fleet with specs and compliance dates.</p>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      {serverError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {serverError}
+        </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-700">Brand</label>
             <select
-              required
-              value={brandID}
-              onChange={(e) => {
-                setBrandID(e.target.value);
-                setModelID('');
-              }}
+              {...register('brandID', {
+                onChange: () => setValue('modelID', ''),
+              })}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
-              <option value="">Select brand</option>
+              <option value="">All brands</option>
               {catalog?.brands.map((b) => (
                 <option key={b.brandID} value={b.brandID}>
                   {b.brandName}
@@ -119,11 +159,11 @@ export function RegisterCarPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Model</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Model <span className="text-red-500">*</span>
+            </label>
             <select
-              required
-              value={modelID}
-              onChange={(e) => setModelID(e.target.value)}
+              {...register('modelID')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="">Select model</option>
@@ -133,14 +173,15 @@ export function RegisterCarPage() {
                 </option>
               ))}
             </select>
+            {errors.modelID && <p className="mt-1 text-xs text-red-600">{errors.modelID.message}</p>}
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Category</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Category <span className="text-red-500">*</span>
+            </label>
             <select
-              required
-              value={categoryID}
-              onChange={(e) => setCategoryID(e.target.value)}
+              {...register('categoryID')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="">Select category</option>
@@ -150,14 +191,15 @@ export function RegisterCarPage() {
                 </option>
               ))}
             </select>
+            {errors.categoryID && <p className="mt-1 text-xs text-red-600">{errors.categoryID.message}</p>}
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Branch</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Branch <span className="text-red-500">*</span>
+            </label>
             <select
-              required
-              value={branchID}
-              onChange={(e) => setBranchID(e.target.value)}
+              {...register('branchID')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="">Select branch</option>
@@ -167,18 +209,20 @@ export function RegisterCarPage() {
                 </option>
               ))}
             </select>
+            {errors.branchID && <p className="mt-1 text-xs text-red-600">{errors.branchID.message}</p>}
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Plate number</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Plate number <span className="text-red-500">*</span>
+            </label>
             <input
               type="text"
-              required
               maxLength={20}
-              value={plate}
-              onChange={(e) => setPlate(e.target.value)}
+              {...register('plate')}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             />
+            {errors.plate && <p className="mt-1 text-xs text-red-600">{errors.plate.message}</p>}
           </div>
 
           <div>
@@ -186,8 +230,7 @@ export function RegisterCarPage() {
             <input
               type="text"
               maxLength={50}
-              value={color}
-              onChange={(e) => setColor(e.target.value)}
+              {...register('color')}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             />
           </div>
@@ -195,8 +238,7 @@ export function RegisterCarPage() {
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-700">Fuel type</label>
             <select
-              value={fuelType}
-              onChange={(e) => setFuelType(e.target.value as typeof fuelType)}
+              {...register('fuelType')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="Gas">Gas</option>
@@ -209,8 +251,7 @@ export function RegisterCarPage() {
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-700">Transmission</label>
             <select
-              value={transmission}
-              onChange={(e) => setTransmission(e.target.value as typeof transmission)}
+              {...register('transmission')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="Manual">Manual</option>
@@ -221,8 +262,7 @@ export function RegisterCarPage() {
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-700">Status</label>
             <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as typeof status)}
+              {...register('status')}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
               <option value="Available">Available</option>
@@ -232,15 +272,18 @@ export function RegisterCarPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">Current mileage (km)</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Current mileage (km) <span className="text-red-500">*</span>
+            </label>
             <input
               type="number"
               min={0}
-              required
-              value={currentMileage}
-              onChange={(e) => setCurrentMileage(e.target.value)}
+              {...register('currentMileage')}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             />
+            {errors.currentMileage && (
+              <p className="mt-1 text-xs text-red-600">{errors.currentMileage.message}</p>
+            )}
           </div>
         </div>
 
@@ -254,8 +297,7 @@ export function RegisterCarPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">Insurance expiry</label>
               <input
                 type="date"
-                value={insuranceExpiry}
-                onChange={(e) => setInsuranceExpiry(e.target.value)}
+                {...register('insuranceExpiry')}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -263,8 +305,7 @@ export function RegisterCarPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">Registration expiry</label>
               <input
                 type="date"
-                value={registrationExpiry}
-                onChange={(e) => setRegistrationExpiry(e.target.value)}
+                {...register('registrationExpiry')}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -272,8 +313,7 @@ export function RegisterCarPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">Inspection expiry</label>
               <input
                 type="date"
-                value={inspectionExpiry}
-                onChange={(e) => setInspectionExpiry(e.target.value)}
+                {...register('inspectionExpiry')}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -281,8 +321,7 @@ export function RegisterCarPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">Next service date</label>
               <input
                 type="date"
-                value={nextServiceDate}
-                onChange={(e) => setNextServiceDate(e.target.value)}
+                {...register('nextServiceDate')}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -291,8 +330,7 @@ export function RegisterCarPage() {
               <input
                 type="number"
                 min={0}
-                value={nextServiceMileage}
-                onChange={(e) => setNextServiceMileage(e.target.value)}
+                {...register('nextServiceMileage')}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -301,16 +339,22 @@ export function RegisterCarPage() {
 
         <div className="border-t border-slate-100 pt-4">
           <label className="mb-1.5 block text-xs font-medium text-slate-700">
-            Primary photo URL or path (optional)
+            Primary photo URL or upload (optional)
           </label>
-          <input
-            type="text"
-            maxLength={500}
-            value={initialImageUrl}
-            onChange={(e) => setInitialImageUrl(e.target.value)}
-            placeholder="https://..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              maxLength={500}
+              {...register('initialImageUrl')}
+              placeholder="https://..."
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+            <FileUploader
+              kind="image"
+              label="Upload photo"
+              onUploaded={(url) => setValue('initialImageUrl', url, { shouldDirty: true })}
+            />
+          </div>
         </div>
 
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
@@ -323,10 +367,10 @@ export function RegisterCarPage() {
           </button>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={isSubmitting}
             className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {submitting ? 'Registering...' : 'Register car'}
+            {isSubmitting ? 'Registering...' : 'Register car'}
           </button>
         </div>
       </form>

@@ -18,6 +18,35 @@ const envSchema = z.object({
 
   UPLOAD_DIR: z.string().min(1).default('./uploads'),
   PUBLIC_BASE_URL: z.string().min(1).default('http://localhost:4000'),
+
+  STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ENDPOINT: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  R2_PUBLIC_URL: z.string().optional(),
+}).superRefine((val, ctx) => {
+  if (val.STORAGE_DRIVER === 'r2') {
+    const required: (keyof typeof val)[] = [
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET',
+      'R2_PUBLIC_URL',
+    ];
+    for (const key of required) {
+      if (!val[key]) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required when STORAGE_DRIVER=r2` });
+      }
+    }
+    if (!val.R2_ACCOUNT_ID && !val.R2_ENDPOINT) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_ACCOUNT_ID'],
+        message: 'R2_ACCOUNT_ID or R2_ENDPOINT is required when STORAGE_DRIVER=r2',
+      });
+    }
+  }
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -52,4 +81,19 @@ export const env = Object.freeze({
   }),
   uploadDir: data.UPLOAD_DIR,
   publicBaseUrl: data.PUBLIC_BASE_URL.replace(/\/+$/, ''),
+  storage: Object.freeze({
+    driver: data.STORAGE_DRIVER,
+    r2: Object.freeze({
+      accountId: data.R2_ACCOUNT_ID ?? '',
+      endpoint:
+        data.R2_ENDPOINT ??
+        (data.R2_ACCOUNT_ID ? `https://${data.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : ''),
+      accessKeyId: data.R2_ACCESS_KEY_ID ?? '',
+      secretAccessKey: data.R2_SECRET_ACCESS_KEY ?? '',
+      bucket: data.R2_BUCKET ?? '',
+      publicUrl: (data.R2_PUBLIC_URL ?? '')
+        .replace(/\/+$/, '')
+        .replace(/^(?!https?:\/\/)(.+)$/i, 'https://$1'),
+    }),
+  }),
 });

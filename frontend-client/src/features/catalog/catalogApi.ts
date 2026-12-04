@@ -150,3 +150,55 @@ export function fetchPublicCars(params: PublicCarSearchParams): Promise<Paginate
 export function fetchPublicCategories(): Promise<{ items: PublicCategoryItem[] }> {
   return apiRequest<{ items: PublicCategoryItem[] }>('/public/categories');
 }
+
+export interface PublicCarImage {
+  imageID: number;
+  fileReference: string;
+  caption: string | null;
+  sortOrder: number;
+  isPrimary: number;
+}
+
+export interface PublicDropoffLocation {
+  dropoffLocationID: number;
+  locationName: string;
+  branchID: number;
+  branchName: string;
+  dropoffFee: string;
+  cityName: string;
+  countryName: string;
+}
+
+export interface PublicCarDetail extends PublicCarItem {
+  status: string;
+  categoryDescription: string | null;
+  branchPhone: string | null;
+}
+
+export interface PublicCarDetailResponse {
+  car: PublicCarDetail;
+  images: PublicCarImage[];
+  dropoffLocations: PublicDropoffLocation[];
+}
+
+export function fetchPublicCarDetail(
+  carID: number,
+  startDate?: string,
+  endDate?: string,
+): Promise<PublicCarDetailResponse> {
+  return apiRequest<PublicCarDetailResponse>(`/public/cars/${carID}`, {
+    query: { startDate, endDate },
+  });
+}
+
+export function createClientReservation(body: {
+  carID: number;
+  startDate: string;
+  endDate: string;
+  dropoffLocationID?: number;
+}): Promise<{ reservationID: number }> {
+  return apiRequest<{ reservationID: number }>('/client/account/reservations', {
+    method: 'POST',
+    body,
+  });
+}

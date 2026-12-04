@@ -5,15 +5,18 @@ import helmet from 'helmet';
 import { APP_CONSTANTS } from './config/constants.js';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { adminRouter, auditRouter } from './modules/admin/admin.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { clientAccountRouter } from './modules/clientAccount/clientAccount.routes.js';
 import { clientAuthRouter } from './modules/clientAuth/clientAuth.routes.js';
 import { clientsRouter } from './modules/clients/clients.routes.js';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { invoicesRouter, paymentsRouter } from './modules/finance/finance.routes.js';
 import { fleetRouter } from './modules/fleet/fleet.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { branchesRouter, dropoffsRouter } from './modules/locations/locations.routes.js';
 import { damagesRouter, finesRouter, maintenanceRouter } from './modules/operations/operations.routes.js';
+import { pricingRouter } from './modules/pricing/pricing.routes.js';
 import { publicCatalogRouter } from './modules/publicCatalog/publicCatalog.routes.js';
 import { citiesRouter, countriesRouter } from './modules/reference/reference.routes.js';
 import { reservationsRouter } from './modules/reservations/reservations.routes.js';
@@ -25,7 +28,14 @@ export function createApp() {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     cors({
-      origin: [...env.corsOrigins],
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (env.corsOrigins.includes(origin)) return callback(null, true);
+        if (env.nodeEnv === 'development' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+      },
       credentials: true,
     }),
   );
@@ -50,6 +60,10 @@ export function createApp() {
   app.use(`${APP_CONSTANTS.API_PREFIX}/damages`, damagesRouter);
   app.use(`${APP_CONSTANTS.API_PREFIX}/fines`, finesRouter);
   app.use(`${APP_CONSTANTS.API_PREFIX}/maintenance`, maintenanceRouter);
+  app.use(`${APP_CONSTANTS.API_PREFIX}/pricing`, pricingRouter);
+  app.use(`${APP_CONSTANTS.API_PREFIX}/admin`, adminRouter);
+  app.use(`${APP_CONSTANTS.API_PREFIX}/audit-logs`, auditRouter);
+  app.use(`${APP_CONSTANTS.API_PREFIX}/dashboard`, dashboardRouter);
   app.use(`${APP_CONSTANTS.API_PREFIX}/uploads`, uploadsRouter);
 
   app.use(notFoundHandler);

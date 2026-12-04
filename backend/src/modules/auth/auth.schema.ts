@@ -10,5 +10,10 @@ export const changeStaffPasswordSchema = z.object({
   newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
 });
 
+export const updateStaffProfileSchema = z.object({
+  email: z.string().trim().email('Valid email is required').max(255),
+});
+
 export type LoginInput = z.infer<typeof loginBodySchema>;
 export type ChangeStaffPasswordInput = z.infer<typeof changeStaffPasswordSchema>;
+export type UpdateStaffProfileInput = z.infer<typeof updateStaffProfileSchema>;

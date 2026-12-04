@@ -3,14 +3,17 @@ import { authenticateClient } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import {
   changePasswordSchema,
+  createClientReservationSchema,
   updateProfileSchema,
   updateUsernameSchema,
   type ChangePasswordInput,
+  type CreateClientReservationInput,
   type UpdateProfileInput,
   type UpdateUsernameInput,
 } from './clientAccount.schema.js';
 import {
   changeClientPassword,
+  createClientReservation,
   getClientAccountOverview,
   updateClientContact,
   updateClientUsername,
@@ -42,3 +45,13 @@ clientAccountRouter.patch('/password', validate({ body: changePasswordSchema }),
   await changeClientPassword(req.client!.clientID, currentPassword, newPassword);
   res.json({ message: 'Password updated successfully' });
 });
+
+clientAccountRouter.post(
+  '/reservations',
+  validate({ body: createClientReservationSchema }),
+  async (req, res) => {
+    const input = req.body as CreateClientReservationInput;
+    const result = await createClientReservation(req.client!.clientID, input);
+    res.status(201).json(result);
+  },
+);

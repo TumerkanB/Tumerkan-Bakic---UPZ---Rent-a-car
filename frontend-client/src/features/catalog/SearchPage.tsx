@@ -44,15 +44,21 @@ export function SearchPage() {
   const [flexDays, setFlexDays] = useState(searchParams.get('flexDays') ?? '0');
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
+  function loadLocations() {
+    setLocError(null);
     fetchPublicLocations()
       .then((data) => {
         setLocations(data);
+        setLocError(null);
         if (!pickupCountryID && data.pickupCountries.length === 1 && data.pickupCountries[0]) {
           setPickupCountryID(String(data.pickupCountries[0].countryID));
         }
       })
       .catch(() => setLocError('Unable to load branch locations from server.'));
+  }
+
+  useEffect(() => {
+    loadLocations();
   }, []);
 
   const pickupCities = useMemo(() => {
@@ -122,8 +128,15 @@ export function SearchPage() {
       </div>
 
       {locError && (
-        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          {locError}
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>{locError}</span>
+          <button
+            type="button"
+            onClick={loadLocations}
+            className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            Retry
+          </button>
         </div>
       )}
 

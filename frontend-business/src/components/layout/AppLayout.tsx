@@ -1,9 +1,11 @@
-import { AlertOctagon, Building2, Calendar, Car, ChevronDown, ClipboardCheck, CreditCard, FileCheck, FileText, Globe, LayoutDashboard, LogOut, MapPin, ShieldAlert, Users, Wrench } from 'lucide-react';
+import { AlertOctagon, Award, Building2, Calendar, Car, ChevronDown, ClipboardCheck, Coins, CreditCard, FileCheck, FileText, Globe, History, LayoutDashboard, LogOut, MapPin, Percent, Settings, Shield, ShieldAlert, Tag, UserCircle, Users, Wrench } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { env } from '../../config/env';
 import { useAuth } from '../../features/auth/AuthContext';
+import { Breadcrumbs } from '../ui/Breadcrumbs';
+import { GlobalSearchBar } from './GlobalSearchBar';
 
 export function AppLayout() {
   const { user, isAdmin, hasPermission, logout } = useAuth();
@@ -32,6 +34,11 @@ export function AppLayout() {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          <NavLink to={ROUTES.PROFILE} className={navLinkClass}>
+            <UserCircle className="h-4 w-4" />
+            Profile
+          </NavLink>
+
           {hasPermission('VIEW_REPORTS') && (
             <NavLink to={ROUTES.HOME} end className={navLinkClass}>
               <LayoutDashboard className="h-4 w-4" />
@@ -141,12 +148,52 @@ export function AppLayout() {
               Maintenance
             </NavLink>
           )}
+          {hasPermission('MANAGE_PRICES') && (
+            <>
+              <NavLink to={ROUTES.PRICING_CATEGORIES} className={navLinkClass}>
+                <Tag className="h-4 w-4" />
+                Category Pricing
+              </NavLink>
+              <NavLink to={ROUTES.PRICING_EXTRAS} className={navLinkClass}>
+                <Award className="h-4 w-4" />
+                Extras &amp; Loyalty
+              </NavLink>
+            </>
+          )}
+          {hasPermission('MANAGE_PROMOS') && (
+            <NavLink to={ROUTES.PRICING_PROMOS} className={navLinkClass}>
+              <Percent className="h-4 w-4" />
+              Promo Codes
+            </NavLink>
+          )}
+          {hasPermission('VIEW_REPORTS') && (
+            <NavLink to={ROUTES.AUDIT_LOGS} className={navLinkClass}>
+              <History className="h-4 w-4" />
+              Audit Logs
+            </NavLink>
+          )}
 
           {isAdmin && (
             <div className="pt-3">
               <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Administration
               </div>
+              <NavLink to={ROUTES.SETTINGS} className={navLinkClass}>
+                <Settings className="h-4 w-4" />
+                Settings
+              </NavLink>
+              <NavLink to={ROUTES.TAX_RULES} className={navLinkClass}>
+                <Percent className="h-4 w-4" />
+                Tax Rules
+              </NavLink>
+              <NavLink to={ROUTES.CURRENCIES} className={navLinkClass}>
+                <Coins className="h-4 w-4" />
+                Currencies
+              </NavLink>
+              <NavLink to={ROUTES.USERS_ROLES} className={navLinkClass}>
+                <Shield className="h-4 w-4" />
+                Users &amp; Roles
+              </NavLink>
               <NavLink to={ROUTES.COUNTRIES} className={navLinkClass}>
                 <Globe className="h-4 w-4" />
                 Countries
@@ -178,17 +225,23 @@ export function AppLayout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-6">
-          <div className="text-xs font-medium text-slate-500">
+        <header className="flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
+          <div className="shrink-0 text-xs font-medium text-slate-500">
             Branch: <span className="text-slate-900">{user?.branchName ?? 'Head Office (All Branches)'}</span>
           </div>
-          <div className="text-xs text-slate-500">
-            Signed in as <span className="font-medium text-slate-900">{user?.username}</span> ({user?.roleName})
+          <GlobalSearchBar />
+          <div className="shrink-0 text-xs text-slate-500">
+            Signed in as{' '}
+            <Link to={ROUTES.PROFILE} className="font-medium text-slate-900 hover:text-blue-600 hover:underline">
+              {user?.username}
+            </Link>{' '}
+            ({user?.roleName})
           </div>
         </header>
 
         <main className="min-w-0 flex-1 p-6 lg:p-8">
           <div className="mx-auto max-w-6xl">
+            <Breadcrumbs />
             <Outlet />
           </div>
         </main>

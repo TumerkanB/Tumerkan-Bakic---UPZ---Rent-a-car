@@ -2,6 +2,7 @@ import { Car, Fuel, Globe, MapPin, Search, SlidersHorizontal, X } from 'lucide-r
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES } from '../../config/constants';
+import { CarDetailModal } from './CarDetailModal';
 import {
   fetchPublicCars,
   fetchPublicFilterOptions,
@@ -124,6 +125,7 @@ export function ResultsPage() {
   const [maxDailyRate, setMaxDailyRate] = useState('');
   const [maxMileage, setMaxMileage] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('price_asc');
+  const [selectedCarId, setSelectedCarId] = useState<number | null>(null);
 
   useEffect(() => {
     Promise.all([fetchPublicLocations(), fetchPublicFilterOptions()])
@@ -711,7 +713,16 @@ export function ResultsPage() {
               return (
                 <div
                   key={car.carID}
-                  className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedCarId(car.carID)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedCarId(car.carID);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-blue-300 hover:shadow-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 >
                   <CarCardImage car={car} />
 
@@ -777,6 +788,15 @@ export function ResultsPage() {
           </div>
         )}
       </div>
+
+      {selectedCarId !== null && (
+        <CarDetailModal
+          carID={selectedCarId}
+          initialStartDate={startDateParam ?? startDate}
+          initialEndDate={endDateParam ?? endDate}
+          onClose={() => setSelectedCarId(null)}
+        />
+      )}
     </div>
   );
 }

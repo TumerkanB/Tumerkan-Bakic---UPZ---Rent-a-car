@@ -4,6 +4,7 @@ import {
   changeStaffPasswordRequest,
   fetchCurrentUser,
   loginRequest,
+  updateStaffProfileRequest,
   type UserProfile,
 } from './authApi';
 
@@ -13,6 +14,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   login: (username: string, password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  updateProfile: (email: string) => Promise<void>;
   logout: () => void;
   hasPermission: (permission: string) => boolean;
 }
@@ -51,6 +53,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   }, []);
 
+  const updateProfile = useCallback(async (email: string) => {
+    const res = await updateStaffProfileRequest(email);
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, res.token);
+    setUser(res.user);
+  }, []);
+
   const logout = useCallback(() => {
     localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
     setUser(null);
@@ -64,8 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAdmin = user?.roleName === 'Admin';
 
   const value = useMemo(
-    () => ({ user, isLoading, isAdmin, login, changePassword, logout, hasPermission }),
-    [user, isLoading, isAdmin, login, changePassword, logout, hasPermission],
+    () => ({ user, isLoading, isAdmin, login, changePassword, updateProfile, logout, hasPermission }),
+    [user, isLoading, isAdmin, login, changePassword, updateProfile, logout, hasPermission],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
