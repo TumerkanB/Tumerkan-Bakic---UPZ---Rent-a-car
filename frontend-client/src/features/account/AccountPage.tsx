@@ -464,13 +464,25 @@ export function AccountPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs text-slate-500">#{r.reservationID}</span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                            RESERVATION_STATUS_STYLES[r.status] ?? 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {r.status}
-                        </span>
+                        {r.status === 'Pending' ? (
+                          r.confirmedAt ? (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                              Confirmed
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                              Awaiting Admin Confirmation
+                            </span>
+                          )
+                        ) : (
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                              RESERVATION_STATUS_STYLES[r.status] ?? 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        )}
                         {r.paymentStatus && (
                           <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                             {r.paymentStatus}
@@ -487,6 +499,13 @@ export function AccountPage() {
                       <p className="text-xs text-slate-500">
                         {formatDateTime(r.startDate)} – {formatDateTime(r.endDate)}
                       </p>
+                      {r.status === 'Pending' && (
+                        <p className={`text-xs ${r.confirmedAt ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {r.confirmedAt
+                            ? `Confirmed by admin (${formatDateTime(r.confirmedAt)}) · Ready for pick-up`
+                            : 'Waiting for administrator confirmation before pick-up.'}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-4 text-right sm:flex-col sm:gap-1">

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, requirePermission } from '../../middleware/auth.js';
+import { authenticate, requireAdmin, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import {
   addChargeSchema,
@@ -28,6 +28,7 @@ import {
   applyPromo,
   cancelReservation,
   completeRental,
+  confirmReservation,
   createReservation,
   getAvailableCarsForBooking,
   getReservationWorkspace,
@@ -93,6 +94,16 @@ reservationsRouter.patch(
     const { startDate, endDate } = req.body as { startDate: string; endDate: string };
     await updateReservationDates(req.user!.userID, Number(req.params.id), startDate, endDate);
     res.json({ ok: true });
+  },
+);
+
+reservationsRouter.post(
+  '/:id/confirm',
+  requireAdmin(),
+  validate({ params: idParamSchema }),
+  async (req, res) => {
+    const result = await confirmReservation(req.user!.userID, Number(req.params.id));
+    res.json(result);
   },
 );
 

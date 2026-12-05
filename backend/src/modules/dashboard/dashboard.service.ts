@@ -16,10 +16,11 @@ export async function getDashboardOverview(userBranchId: number | null) {
     [openBalances],
     [availableCars],
     [topBrands],
+    [pendingConfirmations],
   ] = await Promise.all([
     pool.query<RowDataPacket[]>(
       `SELECT r.reservationID, DATE_FORMAT(r.startDate, '%Y-%m-%d %H:%i:%s') AS startDate,
-              r.status, c.plate, b.brandName, mo.modelName,
+              r.status, r.confirmedAt, c.plate, b.brandName, mo.modelName,
               CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.phone AS clientPhone,
               br.branchName
        FROM reservation r
@@ -113,6 +114,23 @@ export async function getDashboardOverview(userBranchId: number | null) {
        ORDER BY totalRevenue DESC
        LIMIT 10`,
     ),
+    pool.query<RowDataPacket[]>(
+      `SELECT r.reservationID, DATE_FORMAT(r.startDate, '%Y-%m-%d %H:%i:%s') AS startDate,
+              r.status, r.confirmedAt, c.plate, b.brandName, mo.modelName,
+              CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.phone AS clientPhone,
+              br.branchName
+       FROM reservation r
+       JOIN car c ON c.carID = r.carID
+       JOIN model mo ON mo.modelID = c.modelID
+       JOIN brand b ON b.brandID = mo.brandID
+       JOIN client cl ON cl.clientID = r.clientID
+       JOIN branch br ON br.branchID = r.pickupBranchID
+       WHERE r.status = 'Pending' AND r.confirmedAt IS NULL
+         ${branchFilter}
+       ORDER BY r.reservationID DESC
+       LIMIT 20`,
+      branchParams,
+    ),
   ]);
 
   return {
@@ -124,6 +142,7 @@ export async function getDashboardOverview(userBranchId: number | null) {
     openBalances,
     availableCars,
     topBrands,
+    pendingConfirmations,
   };
 }
 

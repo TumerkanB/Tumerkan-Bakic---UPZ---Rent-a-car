@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarClock,
   Car,
+  CheckCircle2,
   CreditCard,
   Plus,
   RefreshCw,
@@ -12,9 +13,11 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, ApiError } from '../../lib/apiClient';
 import { useAuth } from '../auth/AuthContext';
+import { confirmReservation } from '../reservations/reservationsApi';
 import {
   dashboardApi,
   type BrandRevenueRow,
@@ -34,6 +37,7 @@ function isoDateOffset(days: number) {
 
 export function DashboardPage() {
   const { user, hasPermission } = useAuth();
+  const { showSuccess, showError } = useToast();
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -166,6 +170,64 @@ export function DashboardPage() {
       </div>
 
       {/* Today's Counter Queue */}
+      {Boolean(overview?.pendingConfirmations?.length) && (
+        <div className="rounded-xl border border-amber-200 bg-white p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Awaiting Admin Confirmation</h2>
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                {overview!.pendingConfirmations!.length}
+              </span>
+            </div>
+            <Link
+              to={`${ROUTES.RESERVATIONS}?confirmed=false`}
+              className="text-xs font-medium text-blue-600 hover:underline"
+            >
+              View all unconfirmed
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {overview!.pendingConfirmations!.slice(0, 6).map((r) => (
+              <div key={r.reservationID} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <Link to={`/reservations/${r.reservationID}`} className="min-w-0 hover:underline">
+                  <div className="font-medium text-slate-900">
+                    #{r.reservationID} · {r.clientName}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {r.brandName} {r.modelName} ({r.plate}) · {r.branchName} · {r.startDate}
+                  </div>
+                </Link>
+                <div className="flex items-center gap-2">
+                  {user?.roleName === 'Admin' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirmReservation(r.reservationID)
+                          .then(() => {
+                            showSuccess(`Reservation #${r.reservationID} confirmed`);
+                            loadAll();
+                          })
+                          .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to confirm'))
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Confirm
+                    </button>
+                  )}
+                  <Link
+                    to={`/reservations/${r.reservationID}`}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Review
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex items-center justify-between">

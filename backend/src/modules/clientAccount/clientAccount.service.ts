@@ -88,6 +88,7 @@ export async function getClientAccountOverview(clientID: number) {
 
   const [reservations] = await pool.query<RowDataPacket[]>(
     `SELECT r.reservationID, r.startDate, r.endDate, r.returnedAt, r.status,
+            r.confirmedAt, uconf.username AS confirmedBy,
             r.totalPrice, r.discountAmount, r.depositAmount,
             c.carID, c.plate, c.fuelType, c.transmission,
             b.brandName, mo.modelName, cc.categoryName,
@@ -102,6 +103,7 @@ export async function getClientAccountOverview(clientID: number) {
      JOIN carcategory cc ON cc.categoryID = c.categoryID
      JOIN branch pb ON pb.branchID = r.pickupBranchID
      LEFT JOIN dropofflocation dl ON dl.locationID = r.dropoffLocationID
+     LEFT JOIN \`user\` uconf ON uconf.userID = r.confirmedByUserID
      LEFT JOIN view_reservationbalance vb ON vb.reservationID = r.reservationID
      WHERE r.clientID = ?
      ORDER BY r.startDate DESC`,

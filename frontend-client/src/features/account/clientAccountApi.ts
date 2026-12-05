@@ -34,6 +34,8 @@ export interface AccountReservation {
   endDate: string;
   returnedAt: string | null;
   status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
+  confirmedAt: string | null;
+  confirmedBy: string | null;
   totalPrice: number | null;
   discountAmount: number;
   depositAmount: number | null;

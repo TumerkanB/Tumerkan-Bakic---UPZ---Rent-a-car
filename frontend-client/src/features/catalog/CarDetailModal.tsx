@@ -488,10 +488,11 @@ export function CarDetailModal({
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 space-y-2">
                       <div className="flex items-center gap-2 font-semibold">
                         <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                        Reservation #{createdReservationId} Created
+                        Booking Request #{createdReservationId} Submitted
                       </div>
                       <p className="text-xs text-emerald-800">
-                        Your booking is pending confirmation. You can view and manage it in your account.
+                        Your reservation is awaiting confirmation from an administrator before pick-up. You can track
+                        its status in your account.
                       </p>
                       {(licenceStatus.state === 'missing' || licenceStatus.state === 'expires_before_return') &&
                         !showRequestForm && (

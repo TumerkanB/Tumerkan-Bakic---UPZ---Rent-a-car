@@ -8,6 +8,8 @@ export interface ReservationListRow {
   startDate: string;
   endDate: string;
   status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
+  confirmedAt: string | null;
+  confirmedBy: string | null;
   clientName: string;
   clientEmail: string;
   plate: string;
@@ -53,6 +55,8 @@ export interface ReservationWorkspace {
     endDate: string;
     returnedAt: string | null;
     status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
+    confirmedAt: string | null;
+    confirmedBy: string | null;
     pickupBranchID: number;
     dropoffLocationID: number | null;
     totalPrice: number | null;
@@ -176,6 +180,7 @@ export function fetchReservations(params: {
   pageSize: number;
   q?: string;
   status?: string;
+  confirmed?: 'true' | 'false';
   branchID?: number;
   fromDate?: string;
   toDate?: string;
@@ -219,6 +224,13 @@ export function fetchReservationWorkspace(id: number) {
 
 export function updateReservationDates(id: number, startDate: string, endDate: string) {
   return apiRequest(`/reservations/${id}/dates`, { method: 'PATCH', body: { startDate, endDate } });
+}
+
+export function confirmReservation(id: number) {
+  return apiRequest<{ ok: boolean; reservationID: number; confirmedAt: string; confirmedBy: string | null }>(
+    `/reservations/${id}/confirm`,
+    { method: 'POST' },
+  );
 }
 
 export function startRental(id: number) {

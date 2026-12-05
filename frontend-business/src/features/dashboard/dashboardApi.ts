@@ -5,6 +5,7 @@ export interface TodayReservationRow {
   startDate?: string;
   endDate?: string;
   status: string;
+  confirmedAt?: string | null;
   plate: string;
   brandName: string;
   modelName: string;
@@ -81,6 +82,7 @@ export interface DashboardOverviewResponse {
   openBalances: OpenBalanceRow[];
   availableCars: AvailableCarRow[];
   topBrands: BrandRevenueRow[];
+  pendingConfirmations?: TodayReservationRow[];
 }
 
 export interface GlobalSearchResponse {

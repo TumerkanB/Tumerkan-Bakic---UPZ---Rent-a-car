@@ -43,6 +43,11 @@ export async function listReservations(query: ListReservationsQuery, userBranchI
     conditions.push('r.status = ?');
     params.push(query.status);
   }
+  if (query.confirmed === 'true') {
+    conditions.push('r.confirmedAt IS NOT NULL');
+  } else if (query.confirmed === 'false') {
+    conditions.push(`r.status = 'Pending' AND r.confirmedAt IS NULL`);
+  }
   if (query.fromDate) {
     conditions.push('DATE(r.startDate) >= ?');
     params.push(query.fromDate);
@@ -82,6 +87,7 @@ export async function listReservations(query: ListReservationsQuery, userBranchI
 
   const [data] = await pool.query<RowDataPacket[]>(
     `SELECT r.reservationID, r.clientID, r.carID, r.startDate, r.endDate, r.status,
+            r.confirmedAt, uconf.username AS confirmedBy,
             CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.email AS clientEmail,
             c.plate, b.brandName, mo.modelName,
             (SELECT i.fileReference FROM carimage i WHERE i.carID = c.carID AND i.isPrimary = 1 LIMIT 1) AS thumbnail,
@@ -96,6 +102,7 @@ export async function listReservations(query: ListReservationsQuery, userBranchI
      JOIN brand b ON b.brandID = mo.brandID
      JOIN branch pb ON pb.branchID = r.pickupBranchID
      LEFT JOIN dropofflocation dl ON dl.locationID = r.dropoffLocationID
+     LEFT JOIN \`user\` uconf ON uconf.userID = r.confirmedByUserID
      LEFT JOIN view_reservationbalance vb ON vb.reservationID = r.reservationID
      ${where}
      ORDER BY ${sortCol} ${dir}
@@ -165,7 +172,7 @@ export async function getReservationWorkspace(reservationID: number) {
             pb.branchName AS pickupBranch,
             COALESCE(dl.locationName, pb.branchName) AS dropoffPlace,
             pc.code AS promoCode,
-            u1.username AS createdBy, u2.username AS cancelledBy
+            u1.username AS createdBy, u2.username AS cancelledBy, u3.username AS confirmedBy
      FROM reservation r
      JOIN \`client\` cl ON cl.clientID = r.clientID
      JOIN car c ON c.carID = r.carID
@@ -177,6 +184,7 @@ export async function getReservationWorkspace(reservationID: number) {
      LEFT JOIN promocode pc ON pc.promoCodeID = r.promoCodeID
      LEFT JOIN \`user\` u1 ON u1.userID = r.createdByUserID
      LEFT JOIN \`user\` u2 ON u2.userID = r.cancelledByUserID
+     LEFT JOIN \`user\` u3 ON u3.userID = r.confirmedByUserID
      WHERE r.reservationID = ?
      LIMIT 1`,
     [reservationID],
@@ -260,8 +268,55 @@ export async function updateReservationDates(
   });
 }
 
+export async function confirmReservation(adminUserId: number, reservationID: number) {
+  return withTransaction(adminUserId, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, status, confirmedAt FROM reservation WHERE reservationID = ? FOR UPDATE`,
+      [reservationID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError(`Reservation #${reservationID} not found`);
+    }
+    if (row.status !== 'Pending') {
+      throw new BadRequestError('Only a Pending reservation can be confirmed');
+    }
+    if (row.confirmedAt) {
+      throw new BadRequestError('Reservation is already confirmed');
+    }
+    await conn.query(
+      `UPDATE reservation SET confirmedAt = NOW(), confirmedByUserID = ? WHERE reservationID = ?`,
+      [adminUserId, reservationID],
+    );
+    const [updated] = await conn.query<RowDataPacket[]>(
+      `SELECT r.confirmedAt, u.username AS confirmedBy
+       FROM reservation r
+       LEFT JOIN \`user\` u ON u.userID = r.confirmedByUserID
+       WHERE r.reservationID = ?`,
+      [reservationID],
+    );
+    return {
+      ok: true,
+      reservationID,
+      confirmedAt: updated[0]?.confirmedAt ?? new Date().toISOString(),
+      confirmedBy: (updated[0]?.confirmedBy as string | null) ?? null,
+    };
+  });
+}
+
 export async function startRental(userId: number, reservationID: number) {
   await withDbSession(userId, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT status, confirmedAt FROM reservation WHERE reservationID = ? LIMIT 1`,
+      [reservationID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError(`Reservation #${reservationID} not found`);
+    }
+    if (row.status === 'Pending' && !row.confirmedAt) {
+      throw new BadRequestError('Reservation must be confirmed by an administrator before starting the rental');
+    }
     await conn.query(`CALL sp_start_rental(?)`, [reservationID]);
   });
 }

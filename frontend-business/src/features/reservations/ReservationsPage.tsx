@@ -1,16 +1,19 @@
-import { Car, Eye, Plus } from 'lucide-react';
+import { Car, CheckCircle2, Eye, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
 import { useAuth } from '../auth/AuthContext';
 import { fetchBranches, type BranchItem } from '../fleet/fleetApi';
-import { fetchReservations, type ReservationListRow } from './reservationsApi';
+import { confirmReservation, fetchReservations, type ReservationListRow } from './reservationsApi';
 
 export function ReservationsPage() {
   const { user } = useAuth();
+  const { showSuccess, showError } = useToast();
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<ReservationListRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -19,7 +22,14 @@ export function ReservationsPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
 
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
+  const [confirmed, setConfirmed] = useState<'' | 'true' | 'false'>(
+    searchParams.get('confirmed') === 'false'
+      ? 'false'
+      : searchParams.get('confirmed') === 'true'
+        ? 'true'
+        : '',
+  );
   const [branchID, setBranchID] = useState('');
   const [overdue, setOverdue] = useState(false);
   const [unpaid, setUnpaid] = useState(false);
@@ -39,6 +49,7 @@ export function ReservationsPage() {
       pageSize: 20,
       q: q || undefined,
       status: status || undefined,
+      confirmed: confirmed || undefined,
       branchID: branchID ? Number(branchID) : undefined,
       overdue,
       unpaid,
@@ -51,7 +62,7 @@ export function ReservationsPage() {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load reservations'))
       .finally(() => setLoading(false));
-  }, [page, q, status, branchID, overdue, unpaid, sort, order]);
+  }, [page, q, status, confirmed, branchID, overdue, unpaid, sort, order]);
 
   useEffect(() => {
     load();
@@ -140,24 +151,59 @@ export function ReservationsPage() {
       header: 'Status',
       sortable: true,
       render: (r) => (
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col items-start gap-1">
           <StatusBadge status={r.isOverdue === 1 ? 'Overdue' : r.status} />
+          {r.status === 'Pending' &&
+            (r.confirmedAt ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                <CheckCircle2 className="h-3 w-3" />
+                Confirmed
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                Awaiting Admin Confirm
+              </span>
+            ))}
           {r.paymentStatus && <span className="text-[11px] text-slate-500">{r.paymentStatus}</span>}
         </div>
       ),
-      csvValue: (r) => r.status,
+      csvValue: (r) =>
+        r.status === 'Pending'
+          ? r.confirmedAt
+            ? 'Pending (Confirmed)'
+            : 'Pending (Awaiting Admin Confirmation)'
+          : r.status,
     },
     {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
-        <Link
-          to={`/reservations/${r.reservationID}`}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          Open
-        </Link>
+        <div className="flex items-center gap-1.5">
+          {user?.roleName === 'Admin' && r.status === 'Pending' && !r.confirmedAt && (
+            <button
+              type="button"
+              onClick={() =>
+                confirmReservation(r.reservationID)
+                  .then(() => {
+                    showSuccess(`Reservation #${r.reservationID} confirmed`);
+                    load();
+                  })
+                  .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to confirm'))
+              }
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Confirm
+            </button>
+          )}
+          <Link
+            to={`/reservations/${r.reservationID}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Open
+          </Link>
+        </div>
       ),
     },
   ];
@@ -219,6 +265,18 @@ export function ReservationsPage() {
               <option value="Active">Active</option>
               <option value="Completed">Completed</option>
               <option value="Cancelled">Cancelled</option>
+            </select>
+            <select
+              value={confirmed}
+              onChange={(e) => {
+                setConfirmed(e.target.value as '' | 'true' | 'false');
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+            >
+              <option value="">All confirmations</option>
+              <option value="false">Awaiting Admin Confirm</option>
+              <option value="true">Confirmed only</option>
             </select>
             {user?.branchID === null && (
               <select

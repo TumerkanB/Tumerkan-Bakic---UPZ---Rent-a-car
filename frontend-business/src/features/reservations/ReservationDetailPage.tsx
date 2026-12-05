@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Play, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Clock, Play, Trash2, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { FileUploader } from '../../components/ui/FileUploader';
@@ -14,6 +14,7 @@ import {
   applyPromo,
   cancelReservation,
   completeRental,
+  confirmReservation,
   fetchReservationWorkspace,
   issueReservationInvoice,
   recordCondition,
@@ -30,7 +31,7 @@ import {
 export function ReservationDetailPage() {
   const { id } = useParams();
   const resID = Number(id);
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [ws, setWs] = useState<ReservationWorkspace | null>(null);
@@ -127,9 +128,21 @@ export function ReservationDetailPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-semibold text-slate-900">Reservation #{r.reservationID}</h1>
               <StatusBadge status={r.status} />
+              {isPending &&
+                (r.confirmedAt ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Confirmed{r.confirmedBy ? ` by ${r.confirmedBy}` : ''}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                    <Clock className="h-3.5 w-3.5" />
+                    Awaiting Admin Confirmation
+                  </span>
+                ))}
               {bal && <StatusBadge status={bal.paymentStatus} />}
             </div>
             <p className="text-xs text-slate-500">
@@ -140,11 +153,23 @@ export function ReservationDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {isPending && !r.confirmedAt && user?.roleName === 'Admin' && (
+            <button
+              type="button"
+              onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Confirm reservation
+            </button>
+          )}
           {isPending && (
             <button
               type="button"
+              disabled={!r.confirmedAt}
+              title={!r.confirmedAt ? 'An administrator must confirm this reservation before starting' : undefined}
               onClick={() => runAction(() => startRental(resID), 'Rental started (Active)')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Play className="h-4 w-4" />
               Start rental
@@ -152,6 +177,28 @@ export function ReservationDetailPage() {
           )}
         </div>
       </div>
+
+      {isPending && !r.confirmedAt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="flex items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              {user?.roleName === 'Admin'
+                ? 'This reservation is awaiting administrator confirmation before rental handover / start.'
+                : 'An administrator must confirm this reservation before rental handover / start.'}
+            </span>
+          </div>
+          {user?.roleName === 'Admin' && (
+            <button
+              type="button"
+              onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+            >
+              Confirm now
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Balance Summary Cards */}
       {bal && (

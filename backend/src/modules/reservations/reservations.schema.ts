@@ -5,6 +5,7 @@ export const listReservationsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).optional(),
   status: z.enum(['Pending', 'Active', 'Completed', 'Cancelled']).optional(),
+  confirmed: z.enum(['true', 'false']).optional(),
   branchID: z.coerce.number().int().positive().optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
