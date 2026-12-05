@@ -7,10 +7,22 @@ import { useClientAuth } from '../../features/auth/ClientAuthContext';
 export function ClientLayout() {
   const { client, logout } = useClientAuth();
   const { pathname } = useLocation();
+  const isHome = pathname === ROUTES.HOME;
   const isFullBleed = pathname === ROUTES.RESULTS || pathname === ROUTES.ACCOUNT;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div
+      className="flex min-h-screen flex-col bg-slate-50"
+      style={
+        isHome
+          ? {
+              backgroundImage: "url('/client-bg-pattern.png')",
+              backgroundRepeat: 'repeat',
+              backgroundSize: '360px 360px',
+            }
+          : undefined
+      }
+    >
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link to={ROUTES.HOME} className="flex items-center gap-2.5">

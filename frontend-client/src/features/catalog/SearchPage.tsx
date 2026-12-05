@@ -146,7 +146,10 @@ export function SearchPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-xl border border-slate-200 bg-white/95 p-6 shadow-sm backdrop-blur-xs"
+      >
         <fieldset className="space-y-4">
           <legend className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <MapPin className="h-4 w-4 text-slate-500" />
