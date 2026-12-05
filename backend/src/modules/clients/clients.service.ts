@@ -64,7 +64,13 @@ export async function listClients(query: ListClientsQuery) {
             cl.lastLoginAt, cl.failedLoginCount, cl.lockedUntil,
             ci.cityName, co.countryName,
             COALESCE(vs.totalRentals, 0) AS totalRentals,
-            COALESCE(vs.lifetimeSpend, 0) AS lifetimeSpend
+            COALESCE(vs.lifetimeSpend, 0) AS lifetimeSpend,
+            EXISTS (
+              SELECT 1 FROM verification v
+              WHERE v.clientID = cl.clientID AND v.documentType = 'DrivingLicence'
+                AND v.isVerified = 1 AND (v.expiryDate IS NULL OR v.expiryDate >= CURDATE())
+            ) AS hasVerifiedLicence,
+            (SELECT COUNT(*) FROM verification v WHERE v.clientID = cl.clientID AND v.isVerified = 0) AS pendingVerifications
      FROM \`client\` cl
      LEFT JOIN address a ON a.addressID = cl.addressID
      LEFT JOIN city ci ON ci.cityID = a.cityID
@@ -103,7 +109,7 @@ export async function getClientWorkspace(clientID: number) {
 
   const [verifications] = await pool.query<RowDataPacket[]>(
     `SELECT v.verificationID, v.clientID, v.documentID, v.documentCountryID, co.countryName AS documentCountry,
-            v.documentType, v.attribute,
+            v.documentType, v.attribute, v.fileReference,
             DATE_FORMAT(v.issueDate, '%Y-%m-%d') AS issueDate,
             DATE_FORMAT(v.expiryDate, '%Y-%m-%d') AS expiryDate,
             v.isVerified, v.verifiedAt, u.username AS verifiedBy
@@ -265,8 +271,8 @@ export async function deleteClientAdmin(userId: number, clientID: number) {
 export async function addVerification(userId: number, clientID: number, input: VerificationBodyInput) {
   await withDbSession(userId, async (conn) => {
     await conn.query(
-      `INSERT INTO verification (clientID, documentID, documentCountryID, documentType, attribute, issueDate, expiryDate, isVerified)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO verification (clientID, documentID, documentCountryID, documentType, attribute, issueDate, expiryDate, fileReference, isVerified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         clientID,
         input.documentID,
@@ -275,6 +281,7 @@ export async function addVerification(userId: number, clientID: number, input: V
         input.attribute || null,
         input.issueDate || null,
         input.expiryDate || null,
+        input.fileReference || null,
         input.isVerified ? 1 : 0,
       ],
     );
@@ -290,7 +297,7 @@ export async function updateVerification(
     const [res] = await conn.query<ResultSetHeader>(
       `UPDATE verification
        SET documentID = ?, documentCountryID = ?, documentType = ?, attribute = ?,
-           issueDate = ?, expiryDate = ?, isVerified = ?
+           issueDate = ?, expiryDate = ?, fileReference = COALESCE(?, fileReference), isVerified = ?
        WHERE verificationID = ?`,
       [
         input.documentID,
@@ -299,6 +306,7 @@ export async function updateVerification(
         input.attribute || null,
         input.issueDate || null,
         input.expiryDate || null,
+        input.fileReference ?? null,
         input.isVerified ? 1 : 0,
         verificationID,
       ],
@@ -317,19 +325,47 @@ export async function deleteVerification(userId: number, verificationID: number)
   });
 }
 
-export async function listUnverifiedDocuments() {
+export async function listUnverifiedDocuments(
+  status: 'pending' | 'verified' | 'all' = 'pending',
+  q?: string,
+) {
+  const where: string[] = [];
+  const params: unknown[] = [];
+
+  if (status === 'pending') where.push('v.isVerified = 0');
+  else if (status === 'verified') where.push('v.isVerified = 1');
+
+  if (q) {
+    where.push(`(CONCAT(cl.name, ' ', cl.surname) LIKE ? OR cl.email LIKE ? OR v.documentID LIKE ?)`);
+    const p = `%${q}%`;
+    params.push(p, p, p);
+  }
+
+  const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT v.verificationID, v.clientID, CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.email,
-            v.documentType, v.documentID, co.countryName AS documentCountry, v.attribute,
+    `SELECT v.verificationID, v.clientID, v.documentCountryID,
+            CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.email,
+            v.documentType, v.documentID, co.countryName AS documentCountry, v.attribute, v.fileReference,
+            v.isVerified, v.verifiedAt, u.username AS verifiedBy,
             DATE_FORMAT(v.issueDate, '%Y-%m-%d') AS issueDate,
             DATE_FORMAT(v.expiryDate, '%Y-%m-%d') AS expiryDate
      FROM verification v
      JOIN \`client\` cl ON cl.clientID = v.clientID
      LEFT JOIN country co ON co.countryID = v.documentCountryID
-     WHERE v.isVerified = 0
-     ORDER BY v.verificationID ASC`,
+     LEFT JOIN \`user\` u ON u.userID = v.verifiedByUserID
+     ${whereClause}
+     ORDER BY v.isVerified ASC, v.verificationID DESC
+     LIMIT 200`,
+    params,
   );
-  return rows;
+  const [[counts]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total,
+            SUM(isVerified = 0) AS pending,
+            SUM(isVerified = 1) AS verified
+     FROM verification`,
+  );
+  return { data: rows, counts };
 }
 
 export async function approveVerification(userId: number, verificationID: number) {

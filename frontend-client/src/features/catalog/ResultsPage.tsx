@@ -1,7 +1,14 @@
-import { Car, Fuel, Globe, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { AlertTriangle, Car, Clock, Fuel, Globe, MapPin, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES } from '../../config/constants';
+import { fetchAccountOverview, type AccountVerification } from '../account/clientAccountApi';
+import {
+  getLicenceVerificationStatus,
+  VerificationRequestForm,
+} from '../account/VerificationRequestForm';
+import { fetchGeo, type GeoCountry } from '../auth/clientAuthApi';
+import { useClientAuth } from '../auth/ClientAuthContext';
 import { CarDetailModal } from './CarDetailModal';
 import {
   fetchPublicCars,
@@ -81,6 +88,7 @@ function CarCardImage({ car }: { car: PublicCarItem }) {
 }
 
 export function ResultsPage() {
+  const { client } = useClientAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const startDateParam = searchParams.get('startDate');
   const endDateParam = searchParams.get('endDate');
@@ -126,6 +134,36 @@ export function ResultsPage() {
   const [maxMileage, setMaxMileage] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('price_asc');
   const [selectedCarId, setSelectedCarId] = useState<number | null>(null);
+  const [verifications, setVerifications] = useState<AccountVerification[] | undefined>(undefined);
+  const [geoCountries, setGeoCountries] = useState<GeoCountry[]>([]);
+  const [verifModalOpen, setVerifModalOpen] = useState(false);
+
+  const loadClientVerifications = useCallback(async () => {
+    if (!client) {
+      setVerifications(undefined);
+      return;
+    }
+    const [ov, geoRes] = await Promise.all([
+      fetchAccountOverview(),
+      geoCountries.length > 0 ? Promise.resolve(null) : fetchGeo(),
+    ]);
+    setVerifications(ov.verifications);
+    if (geoRes) setGeoCountries(geoRes.countries);
+  }, [client?.clientID, geoCountries.length]);
+
+  useEffect(() => {
+    if (!client) {
+      setVerifications(undefined);
+      return;
+    }
+    loadClientVerifications().catch(() => undefined);
+  }, [client?.clientID]);
+
+  const licenceStatus = useMemo(
+    () =>
+      verifications ? getLicenceVerificationStatus(verifications, endDateParam ?? endDate) : null,
+    [verifications, endDateParam, endDate],
+  );
 
   useEffect(() => {
     Promise.all([fetchPublicLocations(), fetchPublicFilterOptions()])
@@ -692,6 +730,53 @@ export function ResultsPage() {
           )}
         </div>
 
+        {client && licenceStatus && (
+          licenceStatus.state === 'verified' ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
+              <div className="flex items-center gap-2 font-medium">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>
+                  Driving licence verified ({licenceStatus.doc.documentID}) for this rental period.
+                </span>
+              </div>
+            </div>
+          ) : licenceStatus.state === 'pending' ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+              <div className="flex items-center gap-2 font-medium">
+                <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  Licence verification requested ({licenceStatus.doc.documentID}) — pending staff review. You can keep picking vehicles.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifModalOpen(true)}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Upload another document
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-950">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  {licenceStatus.state === 'expires_before_return'
+                    ? `Your verified licence expires (${licenceStatus.doc.expiryDate}) before your return date.`
+                    : 'Not verified yet — request driving licence verification now while picking your vehicle.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifModalOpen(true)}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700"
+              >
+                Request verification
+              </button>
+            </div>
+          )
+        )}
+
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
         )}
@@ -795,7 +880,52 @@ export function ResultsPage() {
           initialStartDate={startDateParam ?? startDate}
           initialEndDate={endDateParam ?? endDate}
           onClose={() => setSelectedCarId(null)}
+          verifications={verifications}
+          countries={geoCountries}
+          onVerificationUpdated={loadClientVerifications}
         />
+      )}
+
+      {verifModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          onClick={() => setVerifModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Request driver verification</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Submit your driving licence or ID right now without leaving your vehicle search.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifModalOpen(false)}
+                aria-label="Close modal"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <VerificationRequestForm
+              compact
+              countries={geoCountries}
+              submitLabel="Send verification request"
+              onCancel={() => setVerifModalOpen(false)}
+              onSubmitted={async () => {
+                await loadClientVerifications();
+                setVerifModalOpen(false);
+              }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

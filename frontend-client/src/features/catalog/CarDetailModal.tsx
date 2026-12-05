@@ -1,9 +1,11 @@
 import {
+  AlertTriangle,
   Calendar,
   Car,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Fuel,
   Gauge,
   MapPin,
@@ -17,6 +19,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAccountOverview, type AccountVerification } from '../account/clientAccountApi';
+import {
+  getLicenceVerificationStatus,
+  VerificationRequestForm,
+} from '../account/VerificationRequestForm';
+import { fetchGeo, type GeoCountry } from '../auth/clientAuthApi';
 import { useClientAuth } from '../auth/ClientAuthContext';
 import {
   createClientReservation,
@@ -29,6 +37,9 @@ interface CarDetailModalProps {
   initialStartDate: string;
   initialEndDate: string;
   onClose: () => void;
+  verifications?: AccountVerification[];
+  countries?: GeoCountry[];
+  onVerificationUpdated?: () => Promise<void> | void;
 }
 
 export function CarDetailModal({
@@ -36,6 +47,9 @@ export function CarDetailModal({
   initialStartDate,
   initialEndDate,
   onClose,
+  verifications: externalVerifications,
+  countries: externalCountries,
+  onVerificationUpdated,
 }: CarDetailModalProps) {
   const { client } = useClientAuth();
   const [detail, setDetail] = useState<PublicCarDetailResponse | null>(null);
@@ -49,6 +63,11 @@ export function CarDetailModal({
   const [reserving, setReserving] = useState(false);
   const [reserveError, setReserveError] = useState<string | null>(null);
   const [createdReservationId, setCreatedReservationId] = useState<number | null>(null);
+
+  const [verifications, setVerifications] = useState<AccountVerification[]>(externalVerifications ?? []);
+  const [countries, setCountries] = useState<GeoCountry[]>(externalCountries ?? []);
+  const [loadingVerif, setLoadingVerif] = useState(false);
+  const [showRequestForm, setShowRequestForm] = useState(false);
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -77,6 +96,43 @@ export function CarDetailModal({
       })
       .finally(() => setLoading(false));
   }, [carID]);
+
+  useEffect(() => {
+    if (externalVerifications) setVerifications(externalVerifications);
+  }, [externalVerifications]);
+
+  useEffect(() => {
+    if (externalCountries) setCountries(externalCountries);
+  }, [externalCountries]);
+
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    const needOverview = externalVerifications === undefined;
+    const needGeo = !externalCountries || externalCountries.length === 0;
+    if (!needOverview && !needGeo) return;
+
+    if (needOverview) setLoadingVerif(true);
+    Promise.all([
+      needOverview ? fetchAccountOverview() : Promise.resolve(null),
+      needGeo ? fetchGeo() : Promise.resolve(null),
+    ])
+      .then(([ov, geoRes]) => {
+        if (!active) return;
+        if (ov) setVerifications(ov.verifications);
+        if (geoRes) setCountries(geoRes.countries);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active && needOverview) setLoadingVerif(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [client?.clientID]);
+
+  const licenceStatus = getLicenceVerificationStatus(verifications, endDate);
 
   async function handleReserve() {
     if (!startDate || !endDate) {
@@ -333,9 +389,98 @@ export function CarDetailModal({
                     </div>
                   </div>
 
+                  {client && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Driver verification
+                          </div>
+                          {loadingVerif ? (
+                            <p className="mt-0.5 text-xs text-slate-500">Checking licence status...</p>
+                          ) : licenceStatus.state === 'verified' ? (
+                            <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Verified licence ({licenceStatus.doc.documentID})
+                                {licenceStatus.doc.expiryDate ? ` · exp ${licenceStatus.doc.expiryDate}` : ''}
+                              </span>
+                            </div>
+                          ) : licenceStatus.state === 'pending' ? (
+                            <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-amber-700">
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Verification requested ({licenceStatus.doc.documentID}) · Pending review
+                              </span>
+                            </div>
+                          ) : licenceStatus.state === 'expires_before_return' ? (
+                            <div className="mt-1 flex items-start gap-1.5 text-xs font-medium text-amber-800">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                              <span>
+                                Verified licence expires ({licenceStatus.doc.expiryDate}) before your return date.
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-1 flex items-start gap-1.5 text-xs text-slate-700">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                              <span>No verified driving licence on file. You can request verification now.</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {!loadingVerif && !showRequestForm && licenceStatus.state !== 'verified' && (
+                          <button
+                            type="button"
+                            onClick={() => setShowRequestForm(true)}
+                            className="shrink-0 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                          >
+                            {licenceStatus.state === 'pending' ? 'Submit another' : 'Request verification'}
+                          </button>
+                        )}
+                      </div>
+
+                      {showRequestForm && (
+                        <div className="border-t border-slate-200 pt-3">
+                          <VerificationRequestForm
+                            compact
+                            countries={countries}
+                            submitLabel="Send verification request"
+                            onCancel={() => setShowRequestForm(false)}
+                            onSubmitted={async () => {
+                              const ov = await fetchAccountOverview();
+                              setVerifications(ov.verifications);
+                              await onVerificationUpdated?.();
+                              setShowRequestForm(false);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {reserveError && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                      {reserveError}
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-1.5">
+                      <div>{reserveError}</div>
+                      {/(verif|licen|document|expir)/i.test(reserveError) && (
+                        <div className="flex flex-wrap items-center gap-3">
+                          {client && (
+                            <button
+                              type="button"
+                              onClick={() => setShowRequestForm(true)}
+                              className="font-semibold text-blue-700 underline hover:text-blue-800"
+                            >
+                              Request verification now
+                            </button>
+                          )}
+                          <Link
+                            to={ROUTES.ACCOUNT}
+                            onClick={onClose}
+                            className="font-semibold text-slate-700 underline hover:text-slate-900"
+                          >
+                            Go to My Account
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -348,6 +493,19 @@ export function CarDetailModal({
                       <p className="text-xs text-emerald-800">
                         Your booking is pending confirmation. You can view and manage it in your account.
                       </p>
+                      {(licenceStatus.state === 'missing' || licenceStatus.state === 'expires_before_return') &&
+                        !showRequestForm && (
+                          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 space-y-1.5">
+                            <div>Submit your driving licence before pickup so staff can verify it in advance.</div>
+                            <button
+                              type="button"
+                              onClick={() => setShowRequestForm(true)}
+                              className="inline-flex items-center rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+                            >
+                              Request verification now
+                            </button>
+                          </div>
+                        )}
                       <Link
                         to={ROUTES.ACCOUNT}
                         className="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"

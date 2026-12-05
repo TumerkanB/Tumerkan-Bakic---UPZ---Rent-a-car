@@ -39,7 +39,29 @@ export const createClientReservationSchema = z.object({
   dropoffLocationID: z.coerce.number().int().positive().optional(),
 });
 
+export const submitClientVerificationSchema = z
+  .object({
+    documentType: z.enum(['DrivingLicence', 'Passport', 'NationalID', 'Other']),
+    documentID: z.string().trim().min(1, 'Document number is required').max(100),
+    documentCountryID: z.coerce.number().int().positive('Issuing country is required'),
+    attribute: z.string().trim().max(100).nullable().optional(),
+    issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').nullable().optional(),
+    expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').nullable().optional(),
+    fileReference: z.string().trim().max(500).nullable().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.documentType === 'DrivingLicence') {
+      if (!val.issueDate) {
+        ctx.addIssue({ code: 'custom', path: ['issueDate'], message: 'Issue date is required for a driving licence' });
+      }
+      if (!val.expiryDate) {
+        ctx.addIssue({ code: 'custom', path: ['expiryDate'], message: 'Expiry date is required for a driving licence' });
+      }
+    }
+  });
+
 export type UpdateUsernameInput = z.infer<typeof updateUsernameSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type CreateClientReservationInput = z.infer<typeof createClientReservationSchema>;
+export type SubmitClientVerificationInput = z.infer<typeof submitClientVerificationSchema>;

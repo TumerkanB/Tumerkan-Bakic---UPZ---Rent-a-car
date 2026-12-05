@@ -1,12 +1,13 @@
-import { AlertTriangle, ArrowLeft, CheckCircle2, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Eye, Trash2, Unlock, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AddressForm } from '../../components/ui/AddressForm';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FileUploader } from '../../components/ui/FileUploader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
-import { ApiError } from '../../lib/apiClient';
+import { ApiError, resolveMediaUrl } from '../../lib/apiClient';
 import { fetchAllCountries, type AddressInput, type CountryRow } from '../reference/referenceApi';
 import {
   addVerification,
@@ -54,7 +55,9 @@ export function ClientDetailPage() {
   const [docAttr, setDocAttr] = useState('');
   const [docIssue, setDocIssue] = useState('');
   const [docExpiry, setDocExpiry] = useState('');
+  const [docFileRef, setDocFileRef] = useState('');
   const [docVerified, setDocVerified] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<{ url: string; title: string } | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -137,12 +140,14 @@ export function ClientDetailPage() {
         attribute: docAttr.trim() || null,
         issueDate: docIssue || null,
         expiryDate: docExpiry || null,
+        fileReference: docFileRef.trim() || null,
         isVerified: docVerified,
       });
       setDocID('');
       setDocAttr('');
       setDocIssue('');
       setDocExpiry('');
+      setDocFileRef('');
       setDocVerified(false);
       showSuccess('Document added');
       load();
@@ -412,6 +417,30 @@ export function ClientDetailPage() {
               title="Expiry date"
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
+            <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+              <FileUploader
+                kind="user-pic"
+                label={docFileRef ? 'Replace scan' : 'Upload document scan'}
+                onUploaded={setDocFileRef}
+              />
+              {docFileRef && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800">
+                  <img
+                    src={resolveMediaUrl(docFileRef) ?? undefined}
+                    alt="Document preview"
+                    className="h-6 w-9 rounded object-cover"
+                  />
+                  <span>Scan ready</span>
+                  <button
+                    type="button"
+                    onClick={() => setDocFileRef('')}
+                    className="text-emerald-700 hover:text-emerald-950"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
             <label className="inline-flex items-center gap-2 px-2 text-xs text-slate-700">
               <input
                 type="checkbox"
@@ -431,34 +460,64 @@ export function ClientDetailPage() {
           <div className="space-y-3">
             {ws.verifications.map((v) => {
               const expired = Boolean(v.expiryDate && v.expiryDate < new Date().toISOString().split('T')[0]!);
+              const scanUrl = resolveMediaUrl(v.fileReference);
               return (
                 <div
                   key={v.verificationID}
                   className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-900">{v.documentType}</span>
-                      <span className="font-mono text-xs text-slate-600">{v.documentID}</span>
-                      {v.isVerified === 1 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Verified
+                  <div className="flex items-start gap-3">
+                    {scanUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewDoc({ url: scanUrl, title: `${v.documentType} · ${v.documentID}` })
+                        }
+                        className="group relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                        title="Inspect document scan"
+                      >
+                        <img src={scanUrl} alt={v.documentType} className="h-full w-full object-cover" />
+                        <span className="absolute inset-0 flex items-center justify-center bg-slate-900/40 opacity-0 transition group-hover:opacity-100">
+                          <Eye className="h-4 w-4 text-white" />
                         </span>
-                      ) : (
-                        <StatusBadge status="Pending" />
+                      </button>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-900">{v.documentType}</span>
+                        <span className="font-mono text-xs text-slate-600">{v.documentID}</span>
+                        {v.isVerified === 1 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Verified
+                          </span>
+                        ) : (
+                          <StatusBadge status="Pending" />
+                        )}
+                        {expired && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                            <AlertTriangle className="h-3 w-3" />
+                            Expired
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        {v.documentCountry ?? '—'} · Issue: {v.issueDate ?? '—'} · Expiry: {v.expiryDate ?? '—'}
+                        {v.attribute ? ` · ${v.attribute}` : ''}
+                        {v.verifiedBy ? ` · Verified by ${v.verifiedBy}` : ''}
+                      </div>
+                      {scanUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewDoc({ url: scanUrl, title: `${v.documentType} · ${v.documentID}` })
+                          }
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                        >
+                          <Eye className="h-3 w-3" />
+                          View scan
+                        </button>
                       )}
-                      {expired && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-                          <AlertTriangle className="h-3 w-3" />
-                          Expired
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      {v.documentCountry ?? '—'} · Issue: {v.issueDate ?? '—'} · Expiry: {v.expiryDate ?? '—'}
-                      {v.attribute ? ` · ${v.attribute}` : ''}
-                      {v.verifiedBy ? ` · Verified by ${v.verifiedBy}` : ''}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -472,6 +531,7 @@ export function ClientDetailPage() {
                           attribute: v.attribute,
                           issueDate: v.issueDate,
                           expiryDate: v.expiryDate,
+                          fileReference: v.fileReference ?? null,
                           isVerified: v.isVerified !== 1,
                         })
                           .then(() => {
@@ -503,6 +563,34 @@ export function ClientDetailPage() {
               );
             })}
           </div>
+          {previewDoc && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4"
+              onClick={() => setPreviewDoc(null)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="relative max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                  <div className="text-sm font-semibold text-slate-900">{previewDoc.title}</div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(null)}
+                    aria-label="Close preview"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex max-h-[75vh] items-center justify-center bg-slate-950 p-4">
+                  <img src={previewDoc.url} alt={previewDoc.title} className="max-h-[68vh] w-auto rounded object-contain" />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

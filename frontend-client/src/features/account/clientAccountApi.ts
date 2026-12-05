@@ -1,4 +1,4 @@
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, apiUpload } from '../../lib/apiClient';
 import type { ClientAuthResponse } from '../auth/clientAuthApi';
 
 export interface AccountProfile {
@@ -61,6 +61,7 @@ export interface AccountVerification {
   attribute: string | null;
   issueDate: string | null;
   expiryDate: string | null;
+  fileReference: string | null;
   isVerified: number;
   verifiedAt: string | null;
   documentCountry: string | null;
@@ -118,5 +119,32 @@ export function changeClientPassword(currentPassword: string, newPassword: strin
   return apiRequest<{ message: string }>('/client/account/password', {
     method: 'PATCH',
     body: { currentPassword, newPassword },
+  });
+}
+
+export function uploadClientDocumentPhoto(
+  file: File,
+): Promise<{ url: string; path: string; key: string; storage: 'local' | 'r2' }> {
+  return apiUpload('/client/account/upload-document', file);
+}
+
+export function submitClientVerification(payload: {
+  documentType: 'DrivingLicence' | 'Passport' | 'NationalID' | 'Other';
+  documentID: string;
+  documentCountryID: number;
+  attribute?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  fileReference?: string;
+}): Promise<{ verificationID: number }> {
+  return apiRequest<{ verificationID: number }>('/client/account/verifications', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function deleteClientVerification(verificationID: number): Promise<void> {
+  return apiRequest<void>(`/client/account/verifications/${verificationID}`, {
+    method: 'DELETE',
   });
 }

@@ -2,10 +2,14 @@ import bcrypt from 'bcryptjs';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { env } from '../../config/env.js';
-import { pool, withTransaction } from '../../db/pool.js';
+import { pool, withDbSession, withTransaction } from '../../db/pool.js';
 import { ConflictError, NotFoundError, UnauthorizedError, BadRequestError } from '../../errors/AppError.js';
 import type { AuthClient } from '../../middleware/auth.js';
-import type { CreateClientReservationInput, UpdateProfileInput } from './clientAccount.schema.js';
+import type {
+  CreateClientReservationInput,
+  SubmitClientVerificationInput,
+  UpdateProfileInput,
+} from './clientAccount.schema.js';
 
 interface ClientProfileRow extends RowDataPacket {
   clientID: number;
@@ -105,7 +109,7 @@ export async function getClientAccountOverview(clientID: number) {
   );
 
   const [verifications] = await pool.query<RowDataPacket[]>(
-    `SELECT v.verificationID, v.documentType, v.documentID, v.attribute,
+    `SELECT v.verificationID, v.documentType, v.documentID, v.attribute, v.fileReference,
             DATE_FORMAT(v.issueDate, '%Y-%m-%d') AS issueDate,
             DATE_FORMAT(v.expiryDate, '%Y-%m-%d') AS expiryDate,
             v.isVerified, v.verifiedAt, co.countryName AS documentCountry
@@ -331,5 +335,49 @@ export async function createClientReservation(clientID: number, input: CreateCli
     ]);
     const [[outRow]] = await conn.query<RowDataPacket[]>('SELECT @p_reservationID AS reservationID');
     return { reservationID: Number(outRow?.reservationID) };
+  });
+}
+
+export async function submitClientVerification(
+  clientID: number,
+  input: SubmitClientVerificationInput,
+) {
+  return withDbSession(null, async (conn) => {
+    const [res] = await conn.query<ResultSetHeader>(
+      `INSERT INTO verification
+         (clientID, documentID, documentCountryID, documentType, attribute, issueDate, expiryDate, fileReference, isVerified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [
+        clientID,
+        input.documentID,
+        input.documentCountryID,
+        input.documentType,
+        input.attribute || null,
+        input.issueDate || null,
+        input.expiryDate || null,
+        input.fileReference || null,
+      ],
+    );
+    return { verificationID: res.insertId };
+  });
+}
+
+export async function deleteClientPendingVerification(clientID: number, verificationID: number) {
+  return withDbSession(null, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      'SELECT verificationID, isVerified FROM verification WHERE verificationID = ? AND clientID = ?',
+      [verificationID, clientID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError('Verification document not found');
+    }
+    if (Number(row.isVerified) === 1) {
+      throw new BadRequestError('Verified documents cannot be deleted by client');
+    }
+    await conn.query('DELETE FROM verification WHERE verificationID = ? AND clientID = ?', [
+      verificationID,
+      clientID,
+    ]);
   });
 }

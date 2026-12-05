@@ -1,4 +1,4 @@
-import { Calendar, CheckCircle2, Clock, CreditCard, LogOut, Search, Settings, Shield, User, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, CreditCard, LogOut, Search, Settings, Shield, User, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router';
 import { ROUTES, STORAGE_KEYS } from '../../config/constants';
@@ -12,6 +12,7 @@ import {
   updateClientUsername,
   type AccountOverviewResponse,
 } from './clientAccountApi';
+import { ClientVerificationSection } from './ClientVerificationSection';
 
 type AccountTab = 'reservations' | 'profile' | 'documents' | 'security' | 'settings';
 
@@ -353,6 +354,33 @@ export function AccountPage() {
         </div>
       ) : !data ? null : (
         <>
+          {!data.verifications.some(
+            (v) =>
+              v.documentType === 'DrivingLicence' &&
+              v.isVerified === 1 &&
+              (!v.expiryDate || v.expiryDate >= new Date().toISOString().split('T')[0]!),
+          ) &&
+            tab !== 'documents' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    {data.verifications.some(
+                      (v) => v.documentType === 'DrivingLicence' && v.isVerified === 0,
+                    )
+                      ? 'Your driving licence verification is pending staff review.'
+                      : 'Complete your driving licence verification before vehicle pickup.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('documents')}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                >
+                  Open Verification
+                </button>
+              </div>
+            )}
           {/* Tab 1: Reservations */}
           {tab === 'reservations' && (
             <div className="space-y-4">
@@ -644,38 +672,14 @@ export function AccountPage() {
           {/* Tab 3: Documents & Payments */}
           {tab === 'documents' && (
             <div className="space-y-6">
-              <div className="rounded-xl border border-slate-200 bg-white p-6">
-                <h2 className="text-sm font-semibold text-slate-900">Identity &amp; driving licence verification</h2>
-                {data.verifications.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">No verification documents on file.</p>
-                ) : (
-                  <div className="mt-4 divide-y divide-slate-100">
-                    {data.verifications.map((v) => (
-                      <div key={v.verificationID} className="flex items-center justify-between py-3 text-sm">
-                        <div>
-                          <div className="font-medium text-slate-900">
-                            {v.documentType} · <span className="font-mono text-xs">{v.documentID}</span>
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {v.documentCountry ?? '—'}
-                            {v.expiryDate ? ` · Expires ${v.expiryDate}` : ''}
-                          </div>
-                        </div>
-                        {v.isVerified === 1 ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                            Pending verification
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <ClientVerificationSection
+                verifications={data.verifications}
+                countries={geo?.countries ?? []}
+                onUpdated={async () => {
+                  const refreshed = await fetchAccountOverview();
+                  setData(refreshed);
+                }}
+              />
 
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <h2 className="text-sm font-semibold text-slate-900">Payment &amp; deposit history</h2>

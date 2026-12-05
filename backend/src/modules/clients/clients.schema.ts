@@ -52,7 +52,13 @@ export const verificationBodySchema = z.object({
   attribute: z.string().trim().max(100).nullable().optional(),
   issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  fileReference: z.string().trim().max(500).nullable().optional(),
   isVerified: z.boolean().default(false),
+});
+
+export const documentsQueueQuerySchema = z.object({
+  status: z.enum(['pending', 'verified', 'all']).default('pending'),
+  q: z.string().trim().max(100).optional(),
 });
 
 export const rejectVerificationSchema = z.object({

@@ -17,6 +17,8 @@ export interface ClientListRow {
   countryName: string | null;
   totalRentals: number;
   lifetimeSpend: number;
+  hasVerifiedLicence?: number;
+  pendingVerifications?: number;
 }
 
 export interface ClientVerificationRow {
@@ -29,6 +31,7 @@ export interface ClientVerificationRow {
   attribute: string | null;
   issueDate: string | null;
   expiryDate: string | null;
+  fileReference: string | null;
   isVerified: number;
   verifiedAt: string | null;
   verifiedBy: string | null;
@@ -89,10 +92,15 @@ export interface UnverifiedDocRow {
   email: string;
   documentType: string;
   documentID: string;
+  documentCountryID?: number;
   documentCountry: string | null;
   attribute: string | null;
   issueDate: string | null;
   expiryDate: string | null;
+  fileReference?: string | null;
+  isVerified?: number;
+  verifiedAt?: string | null;
+  verifiedBy?: string | null;
 }
 
 export interface ClientBodyPayload {
@@ -154,6 +162,7 @@ export function addVerification(
     attribute?: string | null;
     issueDate?: string | null;
     expiryDate?: string | null;
+    fileReference?: string | null;
     isVerified: boolean;
   },
 ) {
@@ -169,6 +178,7 @@ export function updateVerification(
     attribute?: string | null;
     issueDate?: string | null;
     expiryDate?: string | null;
+    fileReference?: string | null;
     isVerified: boolean;
   },
 ) {
@@ -179,8 +189,13 @@ export function deleteVerification(verificationID: number) {
   return apiRequest(`/clients/documents/${verificationID}`, { method: 'DELETE' });
 }
 
-export function fetchUnverifiedDocuments() {
-  return apiRequest<{ data: UnverifiedDocRow[] }>('/clients/documents/queue');
+export function fetchUnverifiedDocuments(status: 'pending' | 'verified' | 'all' = 'pending', q?: string) {
+  return apiRequest<{
+    data: UnverifiedDocRow[];
+    counts?: { total: number; pending: number; verified: number };
+  }>('/clients/documents/queue', {
+    query: { status, q: q?.trim() || undefined },
+  });
 }
 
 export function approveVerification(verificationID: number) {

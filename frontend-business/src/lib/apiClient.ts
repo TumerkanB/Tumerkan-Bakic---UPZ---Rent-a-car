@@ -32,6 +32,17 @@ function buildUrl(path: string, query?: Record<string, string | number | undefin
   return url.toString();
 }
 
+export function resolveMediaUrl(ref: string | null | undefined): string | null {
+  if (!ref) return null;
+  if (/^https?:\/\//i.test(ref)) return ref;
+  try {
+    const origin = new URL(env.apiBaseUrl).origin;
+    return ref.startsWith('/') ? `${origin}${ref}` : `${origin}/${ref}`;
+  } catch {
+    return ref;
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, query, headers: customHeaders, ...rest } = options;
   const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);

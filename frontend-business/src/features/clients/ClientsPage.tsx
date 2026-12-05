@@ -150,6 +150,37 @@ export function ClientsPage() {
       csvValue: (r) => r.lastLoginAt,
     },
     {
+      key: 'verification',
+      header: 'Verification',
+      render: (r) => {
+        if ((r.hasVerifiedLicence ?? 0) === 1) {
+          return (
+            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+              Verified Licence
+            </span>
+          );
+        }
+        if ((r.pendingVerifications ?? 0) > 0) {
+          return (
+            <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+              Pending ({r.pendingVerifications})
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+            Unverified
+          </span>
+        );
+      },
+      csvValue: (r) =>
+        (r.hasVerifiedLicence ?? 0) === 1
+          ? 'Verified Licence'
+          : (r.pendingVerifications ?? 0) > 0
+            ? `Pending (${r.pendingVerifications})`
+            : 'Unverified',
+    },
+    {
       key: 'isActive',
       header: 'Status',
       render: (r) => <StatusBadge status={r.isActive === 1 ? 'Active' : 'Inactive'} />,

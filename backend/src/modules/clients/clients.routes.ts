@@ -3,6 +3,7 @@ import { authenticate, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import {
   clientBodySchema,
+  documentsQueueQuerySchema,
   idParamSchema,
   listClientsQuerySchema,
   rejectVerificationSchema,
@@ -41,9 +42,10 @@ clientsRouter.post('/', validate({ body: clientBodySchema }), async (req, res) =
   res.status(201).json(created);
 });
 
-clientsRouter.get('/documents/queue', async (_req, res) => {
-  const data = await listUnverifiedDocuments();
-  res.json({ data });
+clientsRouter.get('/documents/queue', validate({ query: documentsQueueQuerySchema }), async (req, res) => {
+  const { status, q } = req.query as unknown as { status: 'pending' | 'verified' | 'all'; q?: string };
+  const result = await listUnverifiedDocuments(status, q);
+  res.json(result);
 });
 
 clientsRouter.patch('/documents/:id/approve', validate({ params: idParamSchema }), async (req, res) => {
