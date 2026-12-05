@@ -36,6 +36,12 @@ export interface AccountReservation {
   status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
   confirmedAt: string | null;
   confirmedBy: string | null;
+  requestedStartDate: string | null;
+  requestedEndDate: string | null;
+  dateChangeStatus: 'Pending' | 'Approved' | 'Rejected' | null;
+  dateChangeReason: string | null;
+  dateChangeRequestedAt: string | null;
+  dateChangeNote: string | null;
   totalPrice: number | null;
   discountAmount: number;
   depositAmount: number | null;
@@ -148,5 +154,31 @@ export function submitClientVerification(payload: {
 export function deleteClientVerification(verificationID: number): Promise<void> {
   return apiRequest<void>(`/client/account/verifications/${verificationID}`, {
     method: 'DELETE',
+  });
+}
+
+export function cancelClientReservation(
+  reservationID: number,
+  reason: string,
+): Promise<{ ok: boolean; reservationID: number }> {
+  return apiRequest<{ ok: boolean; reservationID: number }>(`/client/account/reservations/${reservationID}/cancel`, {
+    method: 'POST',
+    body: { reason },
+  });
+}
+
+export function requestClientDateChange(
+  reservationID: number,
+  payload: { startDate: string; endDate: string; reason?: string },
+): Promise<{
+  ok: boolean;
+  reservationID: number;
+  requestedStartDate: string;
+  requestedEndDate: string;
+  estimatedPrice: number;
+}> {
+  return apiRequest(`/client/account/reservations/${reservationID}/date-change`, {
+    method: 'POST',
+    body: payload,
   });
 }

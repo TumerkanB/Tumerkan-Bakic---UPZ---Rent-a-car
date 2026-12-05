@@ -6,6 +6,7 @@ export const listReservationsQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(['Pending', 'Active', 'Completed', 'Cancelled']).optional(),
   confirmed: z.enum(['true', 'false']).optional(),
+  dateChangePending: z.enum(['true', 'false']).optional(),
   branchID: z.coerce.number().int().positive().optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -56,6 +57,10 @@ export const completeRentalSchema = z.object({
 
 export const cancelReservationSchema = z.object({
   reason: z.string().trim().min(1, 'Cancellation reason is required').max(255),
+});
+
+export const dateChangeDecisionSchema = z.object({
+  note: z.string().trim().max(255).optional(),
 });
 
 export const applyPromoSchema = z.object({

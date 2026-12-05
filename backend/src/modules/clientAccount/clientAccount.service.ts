@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError, UnauthorizedError, BadRequestError } from
 import type { AuthClient } from '../../middleware/auth.js';
 import type {
   CreateClientReservationInput,
+  RequestDateChangeInput,
   SubmitClientVerificationInput,
   UpdateProfileInput,
 } from './clientAccount.schema.js';
@@ -89,6 +90,8 @@ export async function getClientAccountOverview(clientID: number) {
   const [reservations] = await pool.query<RowDataPacket[]>(
     `SELECT r.reservationID, r.startDate, r.endDate, r.returnedAt, r.status,
             r.confirmedAt, uconf.username AS confirmedBy,
+            r.requestedStartDate, r.requestedEndDate, r.dateChangeStatus,
+            r.dateChangeReason, r.dateChangeRequestedAt, r.dateChangeNote,
             r.totalPrice, r.discountAmount, r.depositAmount,
             c.carID, c.plate, c.fuelType, c.transmission,
             b.brandName, mo.modelName, cc.categoryName,
@@ -337,6 +340,100 @@ export async function createClientReservation(clientID: number, input: CreateCli
     ]);
     const [[outRow]] = await conn.query<RowDataPacket[]>('SELECT @p_reservationID AS reservationID');
     return { reservationID: Number(outRow?.reservationID) };
+  });
+}
+
+export async function cancelClientReservation(
+  clientID: number,
+  reservationID: number,
+  reason: string,
+) {
+  return withDbSession(null, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, status FROM reservation WHERE reservationID = ? AND clientID = ? LIMIT 1`,
+      [reservationID, clientID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError('Reservation not found');
+    }
+    if (row.status !== 'Pending') {
+      throw new BadRequestError('Only pending reservations can be cancelled');
+    }
+    await conn.query('CALL sp_cancel_reservation(?, ?)', [reservationID, reason]);
+    return { ok: true, reservationID };
+  });
+}
+
+export async function requestClientDateChange(
+  clientID: number,
+  reservationID: number,
+  input: RequestDateChangeInput,
+) {
+  const reqStartSql = normalizeMysqlDateTime(input.startDate);
+  const reqEndSql = normalizeMysqlDateTime(input.endDate);
+
+  return withDbSession(null, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, carID, status,
+              DATE_FORMAT(startDate, '%Y-%m-%d %H:%i:%s') AS currentStart
+       FROM reservation
+       WHERE reservationID = ? AND clientID = ?
+       LIMIT 1`,
+      [reservationID, clientID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError('Reservation not found');
+    }
+    if (row.status !== 'Pending' && row.status !== 'Active') {
+      throw new BadRequestError('Date changes can only be requested for Pending or Active reservations');
+    }
+
+    const effectiveStart = row.status === 'Active' ? (row.currentStart as string) : reqStartSql;
+    if (new Date(reqEndSql.replace(' ', 'T')) <= new Date(effectiveStart.replace(' ', 'T'))) {
+      throw new BadRequestError('Return date and time must be after pick-up');
+    }
+
+    const [invRows] = await conn.query<RowDataPacket[]>(
+      `SELECT 1 FROM invoice WHERE activeKey = ? LIMIT 1`,
+      [reservationID],
+    );
+    if (invRows.length > 0) {
+      throw new BadRequestError('An invoice has already been issued; please contact the branch to change dates');
+    }
+
+    const [[availRow]] = await conn.query<RowDataPacket[]>(
+      `SELECT fn_is_car_available(?, ?, ?, ?) AS available,
+              fn_calculate_price(?, ?, ?) AS estimatedPrice`,
+      [row.carID, effectiveStart, reqEndSql, reservationID, row.carID, effectiveStart, reqEndSql],
+    );
+    if (Number(availRow?.available ?? 0) !== 1) {
+      throw new BadRequestError('The vehicle is not available for those requested dates');
+    }
+    if (availRow?.estimatedPrice === null || availRow?.estimatedPrice === undefined) {
+      throw new BadRequestError('No daily pricing is defined for the requested period');
+    }
+
+    await conn.query(
+      `UPDATE reservation
+       SET requestedStartDate = ?,
+           requestedEndDate = ?,
+           dateChangeStatus = 'Pending',
+           dateChangeReason = ?,
+           dateChangeRequestedAt = NOW(),
+           dateChangeNote = NULL
+       WHERE reservationID = ? AND clientID = ?`,
+      [effectiveStart, reqEndSql, input.reason?.trim() || null, reservationID, clientID],
+    );
+
+    return {
+      ok: true,
+      reservationID,
+      requestedStartDate: effectiveStart,
+      requestedEndDate: reqEndSql,
+      estimatedPrice: Number(availRow.estimatedPrice),
+    };
   });
 }
 

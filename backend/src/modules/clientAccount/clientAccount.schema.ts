@@ -39,6 +39,16 @@ export const createClientReservationSchema = z.object({
   dropoffLocationID: z.coerce.number().int().positive().optional(),
 });
 
+export const cancelClientReservationSchema = z.object({
+  reason: z.string().trim().min(1, 'Please provide a cancellation reason').max(255),
+});
+
+export const requestDateChangeSchema = z.object({
+  startDate: z.string().trim().min(1, 'Pick-up date is required'),
+  endDate: z.string().trim().min(1, 'Return date is required'),
+  reason: z.string().trim().max(255).optional(),
+});
+
 export const submitClientVerificationSchema = z
   .object({
     documentType: z.enum(['DrivingLicence', 'Passport', 'NationalID', 'Other']),
@@ -64,4 +74,6 @@ export type UpdateUsernameInput = z.infer<typeof updateUsernameSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type CreateClientReservationInput = z.infer<typeof createClientReservationSchema>;
+export type CancelClientReservationInput = z.infer<typeof cancelClientReservationSchema>;
+export type RequestDateChangeInput = z.infer<typeof requestDateChangeSchema>;
 export type SubmitClientVerificationInput = z.infer<typeof submitClientVerificationSchema>;

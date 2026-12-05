@@ -73,6 +73,21 @@ export interface BrandRevenueRow {
   discounts?: string;
 }
 
+export interface DateChangeRequestRow {
+  reservationID: number;
+  startDate: string;
+  endDate: string;
+  requestedStartDate: string;
+  requestedEndDate: string;
+  dateChangeReason: string | null;
+  status: string;
+  plate: string;
+  brandName: string;
+  modelName: string;
+  clientName: string;
+  branchName: string;
+}
+
 export interface DashboardOverviewResponse {
   todaysPickups: TodayReservationRow[];
   todaysReturns: TodayReservationRow[];
@@ -83,6 +98,7 @@ export interface DashboardOverviewResponse {
   availableCars: AvailableCarRow[];
   topBrands: BrandRevenueRow[];
   pendingConfirmations?: TodayReservationRow[];
+  dateChangeRequests?: DateChangeRequestRow[];
 }
 
 export interface GlobalSearchResponse {

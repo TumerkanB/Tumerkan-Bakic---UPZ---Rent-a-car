@@ -30,6 +30,7 @@ export function ReservationsPage() {
         ? 'true'
         : '',
   );
+  const [dateChangePending, setDateChangePending] = useState(searchParams.get('dateChangePending') === 'true');
   const [branchID, setBranchID] = useState('');
   const [overdue, setOverdue] = useState(false);
   const [unpaid, setUnpaid] = useState(false);
@@ -50,6 +51,7 @@ export function ReservationsPage() {
       q: q || undefined,
       status: status || undefined,
       confirmed: confirmed || undefined,
+      dateChangePending,
       branchID: branchID ? Number(branchID) : undefined,
       overdue,
       unpaid,
@@ -62,7 +64,7 @@ export function ReservationsPage() {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load reservations'))
       .finally(() => setLoading(false));
-  }, [page, q, status, confirmed, branchID, overdue, unpaid, sort, order]);
+  }, [page, q, status, confirmed, dateChangePending, branchID, overdue, unpaid, sort, order]);
 
   useEffect(() => {
     load();
@@ -164,6 +166,11 @@ export function ReservationsPage() {
                 Awaiting Admin Confirm
               </span>
             ))}
+          {r.dateChangeStatus === 'Pending' && (
+            <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+              Date change req
+            </span>
+          )}
           {r.paymentStatus && <span className="text-[11px] text-slate-500">{r.paymentStatus}</span>}
         </div>
       ),
@@ -295,6 +302,17 @@ export function ReservationsPage() {
                 ))}
               </select>
             )}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={dateChangePending}
+                onChange={(e) => {
+                  setDateChangePending(e.target.checked);
+                  setPage(1);
+                }}
+              />
+              Date change reqs
+            </label>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
               <input
                 type="checkbox"

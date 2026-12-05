@@ -9,6 +9,7 @@ import {
   cancelReservationSchema,
   completeRentalSchema,
   createReservationSchema,
+  dateChangeDecisionSchema,
   driverBodySchema,
   idParamSchema,
   listReservationsQuerySchema,
@@ -26,6 +27,7 @@ import {
   addDriver,
   addExtra,
   applyPromo,
+  approveDateChange,
   cancelReservation,
   completeRental,
   confirmReservation,
@@ -38,6 +40,7 @@ import {
   recordCondition,
   recordPayment,
   refundOverpayment,
+  rejectDateChange,
   removeDriver,
   removePromo,
   settleDeposit,
@@ -94,6 +97,28 @@ reservationsRouter.patch(
     const { startDate, endDate } = req.body as { startDate: string; endDate: string };
     await updateReservationDates(req.user!.userID, Number(req.params.id), startDate, endDate);
     res.json({ ok: true });
+  },
+);
+
+reservationsRouter.post(
+  '/:id/date-change/approve',
+  requireAdmin(),
+  validate({ params: idParamSchema, body: dateChangeDecisionSchema }),
+  async (req, res) => {
+    const { note } = req.body as { note?: string };
+    const result = await approveDateChange(req.user!.userID, Number(req.params.id), note);
+    res.json(result);
+  },
+);
+
+reservationsRouter.post(
+  '/:id/date-change/reject',
+  requireAdmin(),
+  validate({ params: idParamSchema, body: dateChangeDecisionSchema }),
+  async (req, res) => {
+    const { note } = req.body as { note?: string };
+    const result = await rejectDateChange(req.user!.userID, Number(req.params.id), note);
+    res.json(result);
   },
 );
 

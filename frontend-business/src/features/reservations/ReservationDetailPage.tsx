@@ -12,6 +12,7 @@ import {
   addDriver,
   addExtra,
   applyPromo,
+  approveDateChange,
   cancelReservation,
   completeRental,
   confirmReservation,
@@ -20,6 +21,7 @@ import {
   recordCondition,
   recordReservationPayment,
   refundOverpayment,
+  rejectDateChange,
   removeDriver,
   removePromo,
   settleDeposit,
@@ -64,6 +66,7 @@ export function ReservationDetailPage() {
   const [endMileage, setEndMileage] = useState('');
   const [returnedAt, setReturnedAt] = useState(() => new Date().toISOString().slice(0, 16));
   const [cancelReason, setCancelReason] = useState('');
+  const [dateChangeNoteInput, setDateChangeNoteInput] = useState('');
 
   // Payment form
   const [payType, setPayType] = useState<'Payment' | 'Refund' | 'Deposit' | 'DepositRefund'>('Deposit');
@@ -197,6 +200,69 @@ export function ReservationDetailPage() {
               Confirm now
             </button>
           )}
+        </div>
+      )}
+
+      {r.dateChangeStatus === 'Pending' && r.requestedStartDate && r.requestedEndDate && (
+        <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-sm text-blue-950">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-semibold">Client Date Change Request</div>
+              <div className="text-xs text-slate-700">
+                Current: <strong>{new Date(r.startDate).toLocaleString()}</strong> →{' '}
+                <strong>{new Date(r.endDate).toLocaleString()}</strong>
+              </div>
+              <div className="text-xs text-blue-900">
+                Requested: <strong>{new Date(r.requestedStartDate).toLocaleString()}</strong> →{' '}
+                <strong>{new Date(r.requestedEndDate).toLocaleString()}</strong>
+              </div>
+              {r.dateChangeReason && (
+                <div className="text-xs text-slate-600">Reason: {r.dateChangeReason}</div>
+              )}
+            </div>
+
+            {user?.roleName === 'Admin' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={dateChangeNoteInput}
+                  onChange={(e) => setDateChangeNoteInput(e.target.value)}
+                  placeholder="Optional admin note..."
+                  className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(async () => {
+                      await approveDateChange(resID, dateChangeNoteInput.trim() || undefined);
+                      setDateChangeNoteInput('');
+                    }, 'Date change approved and applied')
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Approve &amp; apply dates
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(async () => {
+                      await rejectDateChange(resID, dateChangeNoteInput.trim() || undefined);
+                      setDateChangeNoteInput('');
+                    }, 'Date change request declined')
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Decline
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs font-medium text-amber-800">
+                Admin review required to approve or decline.
+              </span>
+            )}
+          </div>
         </div>
       )}
 

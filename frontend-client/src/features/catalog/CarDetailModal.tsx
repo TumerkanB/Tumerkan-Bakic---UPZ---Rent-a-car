@@ -492,7 +492,7 @@ export function CarDetailModal({
                       </div>
                       <p className="text-xs text-emerald-800">
                         Your reservation is awaiting confirmation from an administrator before pick-up. You can track
-                        its status in your account.
+                        status, request a date change, or cancel anytime in your account.
                       </p>
                       {(licenceStatus.state === 'missing' || licenceStatus.state === 'expires_before_return') &&
                         !showRequestForm && (
@@ -508,10 +508,10 @@ export function CarDetailModal({
                           </div>
                         )}
                       <Link
-                        to={ROUTES.ACCOUNT}
+                        to={`${ROUTES.ACCOUNT}?tab=reservations`}
                         className="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
                       >
-                        Go to My Account
+                        Manage booking in My Account
                       </Link>
                     </div>
                   ) : client ? (

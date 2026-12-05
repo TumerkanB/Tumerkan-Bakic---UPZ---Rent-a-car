@@ -48,6 +48,9 @@ export async function listReservations(query: ListReservationsQuery, userBranchI
   } else if (query.confirmed === 'false') {
     conditions.push(`r.status = 'Pending' AND r.confirmedAt IS NULL`);
   }
+  if (query.dateChangePending === 'true') {
+    conditions.push(`r.dateChangeStatus = 'Pending'`);
+  }
   if (query.fromDate) {
     conditions.push('DATE(r.startDate) >= ?');
     params.push(query.fromDate);
@@ -88,6 +91,7 @@ export async function listReservations(query: ListReservationsQuery, userBranchI
   const [data] = await pool.query<RowDataPacket[]>(
     `SELECT r.reservationID, r.clientID, r.carID, r.startDate, r.endDate, r.status,
             r.confirmedAt, uconf.username AS confirmedBy,
+            r.requestedStartDate, r.requestedEndDate, r.dateChangeStatus, r.dateChangeReason,
             CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.email AS clientEmail,
             c.plate, b.brandName, mo.modelName,
             (SELECT i.fileReference FROM carimage i WHERE i.carID = c.carID AND i.isPrimary = 1 LIMIT 1) AS thumbnail,
@@ -265,6 +269,62 @@ export async function updateReservationDates(
       `UPDATE reservation SET startDate = ?, endDate = ? WHERE reservationID = ?`,
       [toMysqlDateTime(startDate), toMysqlDateTime(endDate), reservationID],
     );
+  });
+}
+
+export async function approveDateChange(adminUserId: number, reservationID: number, note?: string) {
+  return withTransaction(adminUserId, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, status, requestedStartDate, requestedEndDate, dateChangeStatus
+       FROM reservation
+       WHERE reservationID = ? FOR UPDATE`,
+      [reservationID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError(`Reservation #${reservationID} not found`);
+    }
+    if (row.dateChangeStatus !== 'Pending' || !row.requestedStartDate || !row.requestedEndDate) {
+      throw new BadRequestError('No pending date-change request on this reservation');
+    }
+    if (row.status !== 'Pending' && row.status !== 'Active') {
+      throw new BadRequestError('Cannot approve date change on a Completed or Cancelled reservation');
+    }
+
+    await conn.query(
+      `UPDATE reservation
+       SET startDate = requestedStartDate,
+           endDate = requestedEndDate,
+           dateChangeStatus = 'Approved',
+           dateChangeNote = ?
+       WHERE reservationID = ?`,
+      [note?.trim() || null, reservationID],
+    );
+    return { ok: true, reservationID };
+  });
+}
+
+export async function rejectDateChange(adminUserId: number, reservationID: number, note?: string) {
+  return withTransaction(adminUserId, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, dateChangeStatus FROM reservation WHERE reservationID = ? FOR UPDATE`,
+      [reservationID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError(`Reservation #${reservationID} not found`);
+    }
+    if (row.dateChangeStatus !== 'Pending') {
+      throw new BadRequestError('No pending date-change request on this reservation');
+    }
+    await conn.query(
+      `UPDATE reservation
+       SET dateChangeStatus = 'Rejected',
+           dateChangeNote = ?
+       WHERE reservationID = ?`,
+      [note?.trim() || 'Declined by administrator', reservationID],
+    );
+    return { ok: true, reservationID };
   });
 }
 

@@ -17,7 +17,7 @@ import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { apiRequest, ApiError } from '../../lib/apiClient';
 import { useAuth } from '../auth/AuthContext';
-import { confirmReservation } from '../reservations/reservationsApi';
+import { approveDateChange, confirmReservation, rejectDateChange } from '../reservations/reservationsApi';
 import {
   dashboardApi,
   type BrandRevenueRow,
@@ -217,6 +217,80 @@ export function DashboardPage() {
                   )}
                   <Link
                     to={`/reservations/${r.reservationID}`}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Review
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {Boolean(overview?.dateChangeRequests?.length) && (
+        <div className="rounded-xl border border-blue-200 bg-white p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Client Date Change Requests</h2>
+              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
+                {overview!.dateChangeRequests!.length}
+              </span>
+            </div>
+            <Link
+              to={`${ROUTES.RESERVATIONS}?dateChangePending=true`}
+              className="text-xs font-medium text-blue-600 hover:underline"
+            >
+              View all requests
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {overview!.dateChangeRequests!.slice(0, 6).map((d) => (
+              <div key={d.reservationID} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <Link to={`/reservations/${d.reservationID}`} className="min-w-0 hover:underline">
+                  <div className="font-medium text-slate-900">
+                    #{d.reservationID} · {d.clientName} ({d.brandName} {d.modelName} · {d.plate})
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Requested: {d.requestedStartDate} → {d.requestedEndDate}
+                    {d.dateChangeReason ? ` · "${d.dateChangeReason}"` : ''}
+                  </div>
+                </Link>
+                <div className="flex items-center gap-2">
+                  {user?.roleName === 'Admin' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          approveDateChange(d.reservationID)
+                            .then(() => {
+                              showSuccess(`Date change approved for #${d.reservationID}`);
+                              loadAll();
+                            })
+                            .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to approve'))
+                        }
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          rejectDateChange(d.reservationID)
+                            .then(() => {
+                              showSuccess(`Date change declined for #${d.reservationID}`);
+                              loadAll();
+                            })
+                            .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to decline'))
+                        }
+                        className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+                  <Link
+                    to={`/reservations/${d.reservationID}`}
                     className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     Review

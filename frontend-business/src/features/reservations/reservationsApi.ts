@@ -10,6 +10,10 @@ export interface ReservationListRow {
   status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
   confirmedAt: string | null;
   confirmedBy: string | null;
+  requestedStartDate?: string | null;
+  requestedEndDate?: string | null;
+  dateChangeStatus?: 'Pending' | 'Approved' | 'Rejected' | null;
+  dateChangeReason?: string | null;
   clientName: string;
   clientEmail: string;
   plate: string;
@@ -57,6 +61,12 @@ export interface ReservationWorkspace {
     status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
     confirmedAt: string | null;
     confirmedBy: string | null;
+    requestedStartDate: string | null;
+    requestedEndDate: string | null;
+    dateChangeStatus: 'Pending' | 'Approved' | 'Rejected' | null;
+    dateChangeReason: string | null;
+    dateChangeRequestedAt: string | null;
+    dateChangeNote: string | null;
     pickupBranchID: number;
     dropoffLocationID: number | null;
     totalPrice: number | null;
@@ -181,6 +191,7 @@ export function fetchReservations(params: {
   q?: string;
   status?: string;
   confirmed?: 'true' | 'false';
+  dateChangePending?: boolean;
   branchID?: number;
   fromDate?: string;
   toDate?: string;
@@ -192,6 +203,7 @@ export function fetchReservations(params: {
   return apiRequest<PagedResult<ReservationListRow>>('/reservations', {
     query: {
       ...params,
+      dateChangePending: params.dateChangePending ? 'true' : undefined,
       overdue: params.overdue ? 'true' : undefined,
       unpaid: params.unpaid ? 'true' : undefined,
     },
@@ -224,6 +236,14 @@ export function fetchReservationWorkspace(id: number) {
 
 export function updateReservationDates(id: number, startDate: string, endDate: string) {
   return apiRequest(`/reservations/${id}/dates`, { method: 'PATCH', body: { startDate, endDate } });
+}
+
+export function approveDateChange(id: number, note?: string) {
+  return apiRequest(`/reservations/${id}/date-change/approve`, { method: 'POST', body: { note } });
+}
+
+export function rejectDateChange(id: number, note?: string) {
+  return apiRequest(`/reservations/${id}/date-change/reject`, { method: 'POST', body: { note } });
 }
 
 export function confirmReservation(id: number) {

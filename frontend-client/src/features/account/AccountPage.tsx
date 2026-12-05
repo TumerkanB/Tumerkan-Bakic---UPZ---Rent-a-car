@@ -1,6 +1,6 @@
 import { AlertTriangle, Calendar, Clock, CreditCard, LogOut, Search, Settings, Shield, User, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router';
+import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES, STORAGE_KEYS } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
 import { checkClientAvailability, fetchGeo, type GeoResponse } from '../auth/clientAuthApi';
@@ -12,6 +12,7 @@ import {
   updateClientUsername,
   type AccountOverviewResponse,
 } from './clientAccountApi';
+import { ClientReservationActions } from './ClientReservationActions';
 import { ClientVerificationSection } from './ClientVerificationSection';
 
 type AccountTab = 'reservations' | 'profile' | 'documents' | 'security' | 'settings';
@@ -55,8 +56,17 @@ function formatDateTime(value: string | null): string {
 
 export function AccountPage() {
   const { client, isLoading, setSession, logout } = useClientAuth();
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
 
-  const [tab, setTab] = useState<AccountTab>('profile');
+  const [tab, setTab] = useState<AccountTab>(
+    initialTab === 'reservations' ||
+      initialTab === 'documents' ||
+      initialTab === 'security' ||
+      initialTab === 'settings'
+      ? initialTab
+      : 'profile',
+  );
   const [data, setData] = useState<AccountOverviewResponse | null>(null);
   const [geo, setGeo] = useState<GeoResponse | null>(null);
   const [loadingData, setLoadingData] = useState(true);
@@ -459,71 +469,81 @@ export function AccountPage() {
                 filteredReservations.map((r) => (
                   <div
                     key={r.reservationID}
-                    className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center"
+                    className="rounded-xl border border-slate-200 bg-white p-5"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs text-slate-500">#{r.reservationID}</span>
-                        {r.status === 'Pending' ? (
-                          r.confirmedAt ? (
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                              Confirmed
-                            </span>
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-slate-500">#{r.reservationID}</span>
+                          {r.status === 'Pending' ? (
+                            r.confirmedAt ? (
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                                Confirmed
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                                Awaiting Admin Confirmation
+                              </span>
+                            )
                           ) : (
-                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                              Awaiting Admin Confirmation
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                                RESERVATION_STATUS_STYLES[r.status] ?? 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {r.status}
                             </span>
-                          )
-                        ) : (
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                              RESERVATION_STATUS_STYLES[r.status] ?? 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {r.status}
-                          </span>
-                        )}
-                        {r.paymentStatus && (
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
-                            {r.paymentStatus}
-                          </span>
+                          )}
+                          {r.paymentStatus && (
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                              {r.paymentStatus}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-base font-semibold text-slate-900">
+                          {r.brandName} {r.modelName}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-500">({r.plate})</span>
+                        </h3>
+                        <p className="text-xs text-slate-600">
+                          {r.pickupBranch} → {r.dropoffPlace}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {formatDateTime(r.startDate)} – {formatDateTime(r.endDate)}
+                        </p>
+                        {r.status === 'Pending' && (
+                          <p className={`text-xs ${r.confirmedAt ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {r.confirmedAt
+                              ? `Confirmed by admin (${formatDateTime(r.confirmedAt)}) · Ready for pick-up`
+                              : 'Waiting for administrator confirmation before pick-up.'}
+                          </p>
                         )}
                       </div>
-                      <h3 className="text-base font-semibold text-slate-900">
-                        {r.brandName} {r.modelName}{' '}
-                        <span className="font-mono text-xs font-normal text-slate-500">({r.plate})</span>
-                      </h3>
-                      <p className="text-xs text-slate-600">
-                        {r.pickupBranch} → {r.dropoffPlace}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {formatDateTime(r.startDate)} – {formatDateTime(r.endDate)}
-                      </p>
-                      {r.status === 'Pending' && (
-                        <p className={`text-xs ${r.confirmedAt ? 'text-emerald-700' : 'text-amber-700'}`}>
-                          {r.confirmedAt
-                            ? `Confirmed by admin (${formatDateTime(r.confirmedAt)}) · Ready for pick-up`
-                            : 'Waiting for administrator confirmation before pick-up.'}
-                        </p>
-                      )}
+
+                      <div className="flex flex-wrap gap-4 text-right sm:flex-col sm:gap-1">
+                        <div>
+                          <div className="text-xs text-slate-500">Total due</div>
+                          <div className="text-base font-semibold text-slate-900">
+                            €{Number(r.totalDue ?? r.totalPrice ?? 0).toFixed(2)}
+                          </div>
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          Paid: €{Number(r.paid ?? 0).toFixed(2)} · Balance: €{Number(r.balance ?? 0).toFixed(2)}
+                        </div>
+                        {Number(r.depositHeld ?? 0) > 0 && (
+                          <div className="text-xs text-amber-700">
+                            Deposit held: €{Number(r.depositHeld).toFixed(2)}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-4 text-right sm:flex-col sm:gap-1">
-                      <div>
-                        <div className="text-xs text-slate-500">Total due</div>
-                        <div className="text-base font-semibold text-slate-900">
-                          €{Number(r.totalDue ?? r.totalPrice ?? 0).toFixed(2)}
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        Paid: €{Number(r.paid ?? 0).toFixed(2)} · Balance: €{Number(r.balance ?? 0).toFixed(2)}
-                      </div>
-                      {Number(r.depositHeld ?? 0) > 0 && (
-                        <div className="text-xs text-amber-700">
-                          Deposit held: €{Number(r.depositHeld).toFixed(2)}
-                        </div>
-                      )}
-                    </div>
+                    <ClientReservationActions
+                      reservation={r}
+                      onUpdated={async () => {
+                        const refreshed = await fetchAccountOverview();
+                        setData(refreshed);
+                      }}
+                    />
                   </div>
                 ))
               )}

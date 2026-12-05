@@ -17,6 +17,7 @@ export async function getDashboardOverview(userBranchId: number | null) {
     [availableCars],
     [topBrands],
     [pendingConfirmations],
+    [dateChangeRequests],
   ] = await Promise.all([
     pool.query<RowDataPacket[]>(
       `SELECT r.reservationID, DATE_FORMAT(r.startDate, '%Y-%m-%d %H:%i:%s') AS startDate,
@@ -131,6 +132,26 @@ export async function getDashboardOverview(userBranchId: number | null) {
        LIMIT 20`,
       branchParams,
     ),
+    pool.query<RowDataPacket[]>(
+      `SELECT r.reservationID,
+              DATE_FORMAT(r.startDate, '%Y-%m-%d %H:%i') AS startDate,
+              DATE_FORMAT(r.endDate, '%Y-%m-%d %H:%i') AS endDate,
+              DATE_FORMAT(r.requestedStartDate, '%Y-%m-%d %H:%i') AS requestedStartDate,
+              DATE_FORMAT(r.requestedEndDate, '%Y-%m-%d %H:%i') AS requestedEndDate,
+              r.dateChangeReason, r.status, c.plate, b.brandName, mo.modelName,
+              CONCAT(cl.name, ' ', cl.surname) AS clientName, br.branchName
+       FROM reservation r
+       JOIN car c ON c.carID = r.carID
+       JOIN model mo ON mo.modelID = c.modelID
+       JOIN brand b ON b.brandID = mo.brandID
+       JOIN client cl ON cl.clientID = r.clientID
+       JOIN branch br ON br.branchID = r.pickupBranchID
+       WHERE r.dateChangeStatus = 'Pending'
+         ${branchFilter}
+       ORDER BY r.dateChangeRequestedAt DESC
+       LIMIT 20`,
+      branchParams,
+    ),
   ]);
 
   return {
@@ -143,6 +164,7 @@ export async function getDashboardOverview(userBranchId: number | null) {
     availableCars,
     topBrands,
     pendingConfirmations,
+    dateChangeRequests,
   };
 }
 

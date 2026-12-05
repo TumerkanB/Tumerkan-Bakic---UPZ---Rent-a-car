@@ -5,22 +5,28 @@ import { authenticateClient } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { saveMediaFile } from '../uploads/storage.service.js';
 import {
+  cancelClientReservationSchema,
   changePasswordSchema,
   createClientReservationSchema,
+  requestDateChangeSchema,
   submitClientVerificationSchema,
   updateProfileSchema,
   updateUsernameSchema,
+  type CancelClientReservationInput,
   type ChangePasswordInput,
   type CreateClientReservationInput,
+  type RequestDateChangeInput,
   type SubmitClientVerificationInput,
   type UpdateProfileInput,
   type UpdateUsernameInput,
 } from './clientAccount.schema.js';
 import {
+  cancelClientReservation,
   changeClientPassword,
   createClientReservation,
   deleteClientPendingVerification,
   getClientAccountOverview,
+  requestClientDateChange,
   submitClientVerification,
   updateClientContact,
   updateClientUsername,
@@ -71,6 +77,34 @@ clientAccountRouter.post(
     const input = req.body as CreateClientReservationInput;
     const result = await createClientReservation(req.client!.clientID, input);
     res.status(201).json(result);
+  },
+);
+
+clientAccountRouter.post(
+  '/reservations/:id/cancel',
+  validate({ body: cancelClientReservationSchema }),
+  async (req, res) => {
+    const reservationID = Number(req.params.id);
+    if (!Number.isInteger(reservationID) || reservationID <= 0) {
+      throw new BadRequestError('Invalid reservation ID');
+    }
+    const { reason } = req.body as CancelClientReservationInput;
+    const result = await cancelClientReservation(req.client!.clientID, reservationID, reason);
+    res.json(result);
+  },
+);
+
+clientAccountRouter.post(
+  '/reservations/:id/date-change',
+  validate({ body: requestDateChangeSchema }),
+  async (req, res) => {
+    const reservationID = Number(req.params.id);
+    if (!Number.isInteger(reservationID) || reservationID <= 0) {
+      throw new BadRequestError('Invalid reservation ID');
+    }
+    const input = req.body as RequestDateChangeInput;
+    const result = await requestClientDateChange(req.client!.clientID, reservationID, input);
+    res.json(result);
   },
 );
 
