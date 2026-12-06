@@ -68,6 +68,29 @@ export const requestDateChangeSchema = z.object({
   reason: z.string().trim().max(255).optional(),
 });
 
+export const payClientReservationSchema = z.object({
+  paymentType: z.enum(['Deposit', 'Payment']),
+  amount: z.coerce
+    .number()
+    .finite('Amount must be valid')
+    .positive('Payment amount must be greater than zero')
+    .max(100000, 'Amount exceeds online payment limit'),
+  currencyCode: z
+    .string()
+    .trim()
+    .length(3, 'Currency code must be 3 letters')
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  method: z.enum(['Card', 'BankTransfer']).default('Card'),
+  cardholderName: z.string().trim().min(2, 'Cardholder name is required').max(80).optional(),
+  cardLast4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'Card last 4 digits must be 4 numbers')
+    .optional(),
+  bankReference: z.string().trim().max(40).optional(),
+});
+
 export const submitClientVerificationSchema = z
   .object({
     documentType: z.enum(['DrivingLicence', 'Passport', 'NationalID', 'Other']),
@@ -97,4 +120,5 @@ export type ClientBookingQuoteInput = z.infer<typeof clientBookingQuoteSchema>;
 export type CreateClientReservationInput = z.infer<typeof createClientReservationSchema>;
 export type CancelClientReservationInput = z.infer<typeof cancelClientReservationSchema>;
 export type RequestDateChangeInput = z.infer<typeof requestDateChangeSchema>;
+export type PayClientReservationInput = z.infer<typeof payClientReservationSchema>;
 export type SubmitClientVerificationInput = z.infer<typeof submitClientVerificationSchema>;

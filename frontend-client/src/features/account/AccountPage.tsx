@@ -12,9 +12,11 @@ import {
   updateClientProfile,
   updateClientUsername,
   type AccountOverviewResponse,
+  type AccountReservation,
 } from './clientAccountApi';
 import { ClientReservationActions } from './ClientReservationActions';
 import { ClientVerificationSection } from './ClientVerificationSection';
+import { OnlineCheckoutModal } from './OnlineCheckoutModal';
 
 type AccountTab = 'reservations' | 'profile' | 'documents' | 'security' | 'settings';
 
@@ -90,6 +92,10 @@ export function AccountPage() {
   const [resStatus, setResStatus] = useState('');
   const [resPaymentStatus, setResPaymentStatus] = useState('');
   const [resSort, setResSort] = useState<'newest' | 'oldest'>('newest');
+  const [checkoutTarget, setCheckoutTarget] = useState<{
+    reservation: AccountReservation;
+    type: 'Deposit' | 'Payment';
+  } | null>(null);
 
   // Security: username form
   const [newUsername, setNewUsername] = useState('');
@@ -544,8 +550,8 @@ export function AccountPage() {
                         {r.status === 'Pending' && (
                           <p className={`text-xs ${r.confirmedAt ? 'text-emerald-700' : 'text-amber-700'}`}>
                             {r.confirmedAt
-                              ? `Confirmed by admin (${formatDateTime(r.confirmedAt)}) · Ready for pick-up`
-                              : 'Waiting for administrator confirmation before pick-up.'}
+                              ? `Confirmed by admin (${formatDateTime(r.confirmedAt)}) · Ready for online payment & pick-up`
+                              : 'Waiting for administrator confirmation before pick-up & online payment.'}
                           </p>
                         )}
                       </div>
@@ -580,6 +586,7 @@ export function AccountPage() {
 
                     <ClientReservationActions
                       reservation={r}
+                      onPayOnline={(reservation, type) => setCheckoutTarget({ reservation, type })}
                       onUpdated={async () => {
                         const refreshed = await fetchAccountOverview();
                         setData(refreshed);
@@ -1052,6 +1059,20 @@ export function AccountPage() {
         </>
       )}
       </div>
+
+      {checkoutTarget && data && (
+        <OnlineCheckoutModal
+          reservation={checkoutTarget.reservation}
+          profile={data.profile}
+          currencies={data.currencies ?? []}
+          initialType={checkoutTarget.type}
+          onClose={() => setCheckoutTarget(null)}
+          onPaid={async () => {
+            const refreshed = await fetchAccountOverview();
+            setData(refreshed);
+          }}
+        />
+      )}
     </div>
   );
 }

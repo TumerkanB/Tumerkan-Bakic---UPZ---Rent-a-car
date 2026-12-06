@@ -1,4 +1,4 @@
-import { Calendar, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, CreditCard, XCircle } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/apiClient';
 import {
@@ -10,6 +10,7 @@ import {
 interface ClientReservationActionsProps {
   reservation: AccountReservation;
   onUpdated: () => Promise<void>;
+  onPayOnline?: (reservation: AccountReservation, type: 'Deposit' | 'Payment') => void;
 }
 
 function toInputDateTime(mysqlOrIso: string): string {
@@ -29,7 +30,7 @@ function formatDateTime(value: string | null): string {
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export function ClientReservationActions({ reservation: r, onUpdated }: ClientReservationActionsProps) {
+export function ClientReservationActions({ reservation: r, onUpdated, onPayOnline }: ClientReservationActionsProps) {
   const [mode, setMode] = useState<'none' | 'cancel' | 'dateChange'>('none');
   const [cancelReason, setCancelReason] = useState('');
   const [startDate, setStartDate] = useState(() => toInputDateTime(r.requestedStartDate ?? r.startDate));
@@ -41,7 +42,19 @@ export function ClientReservationActions({ reservation: r, onUpdated }: ClientRe
   const canRequestDateChange = r.status === 'Pending' || r.status === 'Active';
   const canCancel = r.status === 'Pending';
 
-  if (!canRequestDateChange && !canCancel && !r.dateChangeStatus) {
+  const isConfirmedOrOngoing =
+    r.status === 'Active' ||
+    r.status === 'Completed' ||
+    (r.status === 'Pending' && Boolean(r.confirmedAt));
+  const remainingDeposit =
+    r.status === 'Pending' || r.status === 'Active'
+      ? Math.max(0, Math.round((Number(r.depositAmount ?? 0) - Number(r.depositHeld ?? 0)) * 100) / 100)
+      : 0;
+  const remainingBalance = Math.max(0, Math.round(Number(r.balance ?? 0) * 100) / 100);
+  const canPayDeposit = Boolean(onPayOnline && isConfirmedOrOngoing && remainingDeposit > 0);
+  const canPayBalance = Boolean(onPayOnline && isConfirmedOrOngoing && remainingBalance > 0);
+
+  if (!canRequestDateChange && !canCancel && !r.dateChangeStatus && !canPayDeposit && !canPayBalance) {
     return null;
   }
 
@@ -145,8 +158,28 @@ export function ClientReservationActions({ reservation: r, onUpdated }: ClientRe
         </div>
       )}
 
-      {mode === 'none' && (canRequestDateChange || canCancel) && (
+      {mode === 'none' && (canPayDeposit || canPayBalance || canRequestDateChange || canCancel) && (
         <div className="flex flex-wrap items-center gap-2">
+          {canPayDeposit && (
+            <button
+              type="button"
+              onClick={() => onPayOnline?.(r, 'Deposit')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Pay deposit (€{remainingDeposit.toFixed(2)})
+            </button>
+          )}
+          {canPayBalance && (
+            <button
+              type="button"
+              onClick={() => onPayOnline?.(r, 'Payment')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Pay balance (€{remainingBalance.toFixed(2)})
+            </button>
+          )}
           {canRequestDateChange && (
             <button
               type="button"

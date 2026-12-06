@@ -8,6 +8,7 @@ import type { AuthClient } from '../../middleware/auth.js';
 import type {
   ClientBookingQuoteInput,
   CreateClientReservationInput,
+  PayClientReservationInput,
   RequestDateChangeInput,
   SubmitClientVerificationInput,
   UpdateProfileInput,
@@ -129,12 +130,19 @@ export async function getClientAccountOverview(clientID: number) {
 
   const [payments] = await pool.query<RowDataPacket[]>(
     `SELECT p.paymentID, p.receiptNumber, p.reservationID, p.paymentType,
-            p.amount, p.currencyCode, p.amountBase, p.method, p.paidAt
+            p.amount, p.currencyCode, p.amountBase, p.method, p.reference, p.paidAt
      FROM payment p
      JOIN reservation r ON r.reservationID = p.reservationID
      WHERE r.clientID = ?
      ORDER BY p.paidAt DESC`,
     [clientID],
+  );
+
+  const [currencies] = await pool.query<RowDataPacket[]>(
+    `SELECT currencyCode, currencyName, exchangeRateToBase, isBase
+     FROM currency
+     WHERE isActive = 1
+     ORDER BY isBase DESC, currencyCode ASC`,
   );
 
   return {
@@ -143,6 +151,7 @@ export async function getClientAccountOverview(clientID: number) {
     reservations,
     verifications,
     payments,
+    currencies,
   };
 }
 
@@ -733,6 +742,121 @@ export async function cancelClientReservation(
     }
     await conn.query('CALL sp_cancel_reservation(?, ?)', [reservationID, reason]);
     return { ok: true, reservationID };
+  });
+}
+
+export async function payClientReservation(
+  clientID: number,
+  reservationID: number,
+  input: PayClientReservationInput,
+) {
+  const roundedAmount = roundCurrency(input.amount);
+  if (roundedAmount <= 0) {
+    throw new BadRequestError('Payment amount must be at least 0.01');
+  }
+
+  return withDbSession(null, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT r.reservationID, r.status, r.confirmedAt,
+              COALESCE(vb.totalDue, r.totalPrice, 0) AS totalDue,
+              COALESCE(vb.paid, 0) AS paid,
+              COALESCE(vb.balance, r.totalPrice, 0) AS balance,
+              COALESCE(vb.depositRequired, r.depositAmount, 0) AS depositRequired,
+              COALESCE(vb.depositHeld, 0) AS depositHeld
+       FROM reservation r
+       LEFT JOIN view_reservationbalance vb ON vb.reservationID = r.reservationID
+       WHERE r.reservationID = ? AND r.clientID = ?
+       LIMIT 1`,
+      [reservationID, clientID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError('Reservation not found');
+    }
+    if (row.status === 'Cancelled') {
+      throw new BadRequestError('Cancelled reservations cannot accept online payments');
+    }
+    if (row.status === 'Pending' && !row.confirmedAt) {
+      throw new BadRequestError('Online payment opens after an administrator confirms your reservation');
+    }
+
+    const [currRows] = await conn.query<RowDataPacket[]>(
+      input.currencyCode
+        ? `SELECT currencyCode, exchangeRateToBase, isActive FROM currency WHERE currencyCode = ? LIMIT 1`
+        : `SELECT currencyCode, exchangeRateToBase, isActive FROM currency WHERE isBase = 1 LIMIT 1`,
+      input.currencyCode ? [input.currencyCode] : [],
+    );
+    const curr = currRows[0];
+    if (!curr || Number(curr.isActive) !== 1) {
+      throw new BadRequestError('Selected currency is not active');
+    }
+    const currencyCode = String(curr.currencyCode);
+    const amountBase = roundCurrency(roundedAmount * Number(curr.exchangeRateToBase));
+
+    if (input.paymentType === 'Deposit') {
+      if (row.status === 'Completed') {
+        throw new BadRequestError('Security deposit cannot be paid after rental completion');
+      }
+      const remainingDeposit = roundCurrency(
+        Number(row.depositRequired ?? 0) - Number(row.depositHeld ?? 0),
+      );
+      if (remainingDeposit <= 0) {
+        throw new BadRequestError('Security deposit is already covered for this reservation');
+      }
+      if (amountBase > remainingDeposit + 0.01) {
+        throw new BadRequestError(
+          `Online deposit cannot exceed remaining deposit required (€${remainingDeposit.toFixed(2)})`,
+        );
+      }
+    } else {
+      const remainingBalance = roundCurrency(Number(row.balance ?? 0));
+      if (remainingBalance <= 0) {
+        throw new BadRequestError('Reservation balance is already paid in full');
+      }
+      if (amountBase > remainingBalance + 0.01) {
+        throw new BadRequestError(
+          `Online payment cannot exceed remaining balance due (€${remainingBalance.toFixed(2)})`,
+        );
+      }
+    }
+
+    const refToken = Date.now().toString(36).toUpperCase();
+    const reference =
+      input.method === 'Card'
+        ? `ONLINE-CARD-${input.cardLast4 ?? 'XXXX'}-${refToken}`
+        : `ONLINE-SEPA-${(input.bankReference || refToken).replace(/[^A-Za-z0-9-_]/g, '').slice(0, 28) || refToken}`;
+
+    await conn.query('CALL sp_record_payment_ccy(?, ?, ?, ?, ?, ?, @p_paymentID)', [
+      reservationID,
+      input.paymentType,
+      roundedAmount,
+      currencyCode,
+      input.method,
+      reference,
+    ]);
+    const [[outRow]] = await conn.query<RowDataPacket[]>('SELECT @p_paymentID AS paymentID');
+    const paymentID = Number(outRow?.paymentID);
+
+    const [paymentRows] = await conn.query<RowDataPacket[]>(
+      `SELECT paymentID, receiptNumber, reservationID, paymentType,
+              amount, currencyCode, amountBase, method, reference, paidAt
+       FROM payment
+       WHERE paymentID = ?
+       LIMIT 1`,
+      [paymentID],
+    );
+    const [balanceRows] = await conn.query<RowDataPacket[]>(
+      `SELECT totalDue, paid, balance, depositRequired, depositHeld, paymentStatus
+       FROM view_reservationbalance
+       WHERE reservationID = ?
+       LIMIT 1`,
+      [reservationID],
+    );
+
+    return {
+      payment: paymentRows[0],
+      balanceSummary: balanceRows[0] ?? null,
+    };
   });
 }
 

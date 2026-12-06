@@ -9,6 +9,7 @@ import {
   changePasswordSchema,
   clientBookingQuoteSchema,
   createClientReservationSchema,
+  payClientReservationSchema,
   requestDateChangeSchema,
   submitClientVerificationSchema,
   updateProfileSchema,
@@ -17,6 +18,7 @@ import {
   type ChangePasswordInput,
   type ClientBookingQuoteInput,
   type CreateClientReservationInput,
+  type PayClientReservationInput,
   type RequestDateChangeInput,
   type SubmitClientVerificationInput,
   type UpdateProfileInput,
@@ -29,6 +31,7 @@ import {
   deleteClientPendingVerification,
   getClientAccountOverview,
   getClientBookingQuote,
+  payClientReservation,
   requestClientDateChange,
   submitClientVerification,
   updateClientContact,
@@ -118,6 +121,20 @@ clientAccountRouter.post(
     const input = req.body as RequestDateChangeInput;
     const result = await requestClientDateChange(req.client!.clientID, reservationID, input);
     res.json(result);
+  },
+);
+
+clientAccountRouter.post(
+  '/reservations/:id/pay',
+  validate({ body: payClientReservationSchema }),
+  async (req, res) => {
+    const reservationID = Number(req.params.id);
+    if (!Number.isInteger(reservationID) || reservationID <= 0) {
+      throw new BadRequestError('Invalid reservation ID');
+    }
+    const input = req.body as PayClientReservationInput;
+    const result = await payClientReservation(req.client!.clientID, reservationID, input);
+    res.status(201).json(result);
   },
 );
 

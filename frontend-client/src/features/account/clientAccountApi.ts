@@ -75,6 +75,13 @@ export interface AccountVerification {
   documentCountry: string | null;
 }
 
+export interface AccountCurrency {
+  currencyCode: string;
+  currencyName: string;
+  exchangeRateToBase: number;
+  isBase: number;
+}
+
 export interface AccountPayment {
   paymentID: number;
   receiptNumber: string;
@@ -84,6 +91,7 @@ export interface AccountPayment {
   currencyCode: string;
   amountBase: number;
   method: string;
+  reference?: string | null;
   paidAt: string;
 }
 
@@ -93,6 +101,7 @@ export interface AccountOverviewResponse {
   reservations: AccountReservation[];
   verifications: AccountVerification[];
   payments: AccountPayment[];
+  currencies: AccountCurrency[];
 }
 
 export function fetchAccountOverview(): Promise<AccountOverviewResponse> {
@@ -154,6 +163,34 @@ export function submitClientVerification(payload: {
 export function deleteClientVerification(verificationID: number): Promise<void> {
   return apiRequest<void>(`/client/account/verifications/${verificationID}`, {
     method: 'DELETE',
+  });
+}
+
+export function payClientReservation(
+  reservationID: number,
+  payload: {
+    paymentType: 'Deposit' | 'Payment';
+    amount: number;
+    currencyCode?: string;
+    method: 'Card' | 'BankTransfer';
+    cardholderName?: string;
+    cardLast4?: string;
+    bankReference?: string;
+  },
+): Promise<{
+  payment: AccountPayment;
+  balanceSummary: {
+    totalDue: number;
+    paid: number;
+    balance: number;
+    depositRequired: number;
+    depositHeld: number;
+    paymentStatus: string;
+  } | null;
+}> {
+  return apiRequest(`/client/account/reservations/${reservationID}/pay`, {
+    method: 'POST',
+    body: payload,
   });
 }
 

@@ -165,6 +165,7 @@ export function printClientPaymentReceipt(p: AccountPayment, profile: AccountPro
       <div class="row"><span>Customer</span><span class="val">${escapeHtml(`${profile.name} ${profile.surname}`)}</span></div>
       <div class="row"><span>Payment Type</span><span class="val">${escapeHtml(p.paymentType)}</span></div>
       <div class="row"><span>Payment Method</span><span class="val">${escapeHtml(p.method)}</span></div>
+      ${p.reference ? `<div class="row"><span>Reference</span><span class="val">${escapeHtml(p.reference)}</span></div>` : ''}
       <div class="row grand"><span>Amount Paid</span><span>${Number(p.amount).toFixed(2)} ${escapeHtml(p.currencyCode)}${p.currencyCode !== 'EUR' ? ` (€${Number(p.amountBase).toFixed(2)})` : ''}</span></div>
     </div>
 
