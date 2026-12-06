@@ -352,12 +352,20 @@ export async function getPublicCarDetail(carID: number, startDate?: string, endD
   const startSql = startDate ? toMysqlDateTime(startDate) : null;
   const endSql = endDate ? toMysqlDateTime(endDate) : null;
 
-  const dateExpr =
-    startSql && endSql
-      ? `fn_calculate_price(c.carID, ?, ?) AS periodTotalPrice,
-         fn_is_car_available(c.carID, ?, ?, NULL) AS isExactAvailable`
-      : `NULL AS periodTotalPrice, 1 AS isExactAvailable`;
-  const params = startSql && endSql ? [startSql, endSql, startSql, endSql, carID] : [carID];
+  const validRange = Boolean(startSql && endSql && startSql < endSql);
+
+  const dateExpr = validRange
+    ? `COALESCE(fn_get_daily_rate(c.carID, DATE(?)), fn_get_daily_rate(c.carID, CURDATE())) AS dailyRate,
+       fn_calculate_price(c.carID, ?, ?) AS periodTotalPrice,
+       (c.status = 'Available'
+        AND fn_is_car_available(c.carID, ?, ?, NULL) = 1
+        AND fn_car_check(c.carID, ?) IS NULL) AS isExactAvailable`
+    : `fn_get_daily_rate(c.carID, CURDATE()) AS dailyRate,
+       NULL AS periodTotalPrice,
+       (c.status = 'Available') AS isExactAvailable`;
+  const params = validRange
+    ? [startSql, startSql, endSql, startSql, endSql, endSql, carID]
+    : [carID];
 
   const [carRows] = await pool.query<RowDataPacket[]>(
     `SELECT c.carID, c.plate, c.color, c.fuelType, c.transmission, c.currentMileage, c.status,
@@ -367,7 +375,6 @@ export async function getPublicCarDetail(carID: number, startDate?: string, endD
             br.branchID, br.branchName, br.phone AS branchPhone,
             ci.cityID AS pickupCityID, ci.cityName AS pickupCityName,
             co.countryID AS pickupCountryID, co.countryName AS pickupCountryName,
-            fn_get_daily_rate(c.carID, CURDATE()) AS dailyRate,
             ${dateExpr}
      FROM car c
      JOIN model mo ON mo.modelID = c.modelID

@@ -8,17 +8,19 @@ import {
   Clock,
   Fuel,
   Gauge,
+  Loader2,
   MapPin,
   Minus,
   Palette,
   Percent,
   Phone,
   Plus,
+  RotateCcw,
   Shield,
   Tag,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
@@ -32,6 +34,7 @@ import { useClientAuth } from '../auth/ClientAuthContext';
 import {
   createClientReservation,
   fetchClientBookingQuote,
+  fetchPublicBookingQuote,
   fetchPublicCarDetail,
   type BookingExtraSelection,
   type ClientBookingQuoteResponse,
@@ -75,7 +78,6 @@ export function CarDetailModal({
   const [reserving, setReserving] = useState(false);
   const [reserveError, setReserveError] = useState<string | null>(null);
   const [createdReservationId, setCreatedReservationId] = useState<number | null>(null);
-  const loadedCarIdRef = useRef<number | null>(null);
 
   const [verifications, setVerifications] = useState<AccountVerification[]>(externalVerifications ?? []);
   const [countries, setCountries] = useState<GeoCountry[]>(externalCountries ?? []);
@@ -100,55 +102,51 @@ export function CarDetailModal({
 
   useEffect(() => {
     let active = true;
-    const isNewCar = loadedCarIdRef.current !== carID;
-    if (isNewCar) {
-      loadedCarIdRef.current = carID;
-      setLoading(true);
-      setLoadError(null);
-      setActiveImgIdx(0);
-      setCreatedReservationId(null);
-      setReserveError(null);
-      setExtraQuantities({});
-      setPromoInput('');
-      setAppliedPromoCode('');
-      setQuote(null);
-      setQuoteError(null);
-    }
+    setLoading(true);
+    setLoadError(null);
+    setActiveImgIdx(0);
+    setCreatedReservationId(null);
+    setReserveError(null);
+    setStartDate(initialStartDate);
+    setEndDate(initialEndDate);
+    setExtraQuantities({});
+    setPromoInput('');
+    setAppliedPromoCode('');
+    setQuote(null);
+    setQuoteError(null);
 
-    fetchPublicCarDetail(carID, startDate || undefined, endDate || undefined)
+    fetchPublicCarDetail(carID, initialStartDate || undefined, initialEndDate || undefined)
       .then((res) => {
         if (!active) return;
         setDetail(res);
-        setDropoffLocationID((prev) => {
-          if (prev && res.dropoffLocations.some((d) => String(d.dropoffLocationID) === prev)) {
-            return prev;
-          }
-          return res.dropoffLocations[0] ? String(res.dropoffLocations[0].dropoffLocationID) : '';
-        });
+        setDropoffLocationID(
+          res.dropoffLocations[0] ? String(res.dropoffLocations[0].dropoffLocationID) : '',
+        );
       })
       .catch((err) => {
         if (!active) return;
-        if (isNewCar) {
-          setLoadError(err instanceof ApiError ? err.message : 'Unable to load vehicle details');
-        }
+        setLoadError(err instanceof ApiError ? err.message : 'Unable to load vehicle details');
       })
       .finally(() => {
-        if (active && isNewCar) setLoading(false);
+        if (active) setLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [carID, startDate, endDate]);
+  }, [carID]);
 
   useEffect(() => {
-    if (!client || !startDate || !endDate) {
+    setReserveError(null);
+    if (!startDate || !endDate) {
       setQuote(null);
+      setQuoteLoading(false);
       setQuoteError(null);
       return;
     }
     if (new Date(endDate).getTime() <= new Date(startDate).getTime()) {
       setQuote(null);
+      setQuoteLoading(false);
       setQuoteError('Return date and time must be after pick-up date and time');
       return;
     }
@@ -158,26 +156,37 @@ export function CarDetailModal({
     setQuoteError(null);
 
     const timer = window.setTimeout(() => {
-      fetchClientBookingQuote({
-        carID,
-        startDate,
-        endDate,
-        dropoffLocationID: dropoffLocationID ? Number(dropoffLocationID) : undefined,
-        promoCode: appliedPromoCode || undefined,
-        extras: selectedExtras,
-      })
+      const request = client
+        ? fetchClientBookingQuote({
+            carID,
+            startDate,
+            endDate,
+            dropoffLocationID: dropoffLocationID ? Number(dropoffLocationID) : undefined,
+            promoCode: appliedPromoCode || undefined,
+            extras: selectedExtras,
+          })
+        : fetchPublicBookingQuote({
+            carID,
+            startDate,
+            endDate,
+            dropoffLocationID: dropoffLocationID ? Number(dropoffLocationID) : undefined,
+            extras: selectedExtras,
+          });
+
+      request
         .then((res) => {
           if (!active) return;
           setQuote(res);
         })
         .catch((err) => {
           if (!active) return;
+          setQuote(null);
           setQuoteError(err instanceof ApiError ? err.message : 'Unable to calculate live quote');
         })
         .finally(() => {
           if (active) setQuoteLoading(false);
         });
-    }, 150);
+    }, 180);
 
     return () => {
       active = false;
@@ -312,8 +321,9 @@ export function CarDetailModal({
     .filter((item): item is NonNullable<typeof item> => item !== null);
   const fallbackExtrasTotal =
     Math.round(fallbackExtrasLines.reduce((sum, item) => sum + item.lineTotal, 0) * 100) / 100;
+  const datesMatchInitial = startDate === initialStartDate && endDate === initialEndDate;
   const fallbackBaseRental =
-    car?.periodTotalPrice !== null && car?.periodTotalPrice !== undefined
+    !quoteError && datesMatchInitial && car?.periodTotalPrice !== null && car?.periodTotalPrice !== undefined
       ? Number(car.periodTotalPrice)
       : null;
   const fallbackEstimatedTotal =
@@ -321,6 +331,9 @@ export function CarDetailModal({
       ? Math.round((fallbackBaseRental + fallbackOneWayFee + fallbackExtrasTotal) * 100) / 100
       : null;
 
+  const displayDailyRate =
+    quote?.dailyRate ??
+    (car?.dailyRate !== null && car?.dailyRate !== undefined ? Number(car.dailyRate) : null);
   const displayRentalDays = quote?.rentalDays ?? fallbackRentalDays;
   const displayBaseRental = quote?.baseRentalTotal ?? fallbackBaseRental;
   const displayOneWayFee = quote?.oneWayFee ?? fallbackOneWayFee;
@@ -498,28 +511,55 @@ export function CarDetailModal({
                     <div>
                       <div className="text-xs text-slate-500">Daily rate</div>
                       <div className="text-2xl font-bold text-slate-900">
-                        {car.dailyRate !== null ? `€${Number(car.dailyRate).toFixed(2)}` : '—'}
+                        {displayDailyRate !== null ? `€${displayDailyRate.toFixed(2)}` : '—'}
                         <span className="text-sm font-normal text-slate-500"> / day</span>
                       </div>
                     </div>
-                    {displayEstimatedTotal !== null && (
+                    {quoteLoading ? (
                       <div className="text-right">
-                        <div className="text-xs text-slate-500">
-                          {quoteLoading ? 'Updating total...' : 'Estimated total'}
+                        <div className="text-xs text-slate-500 flex items-center justify-end gap-1">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Re-quoting...
                         </div>
-                        <div className="text-lg font-semibold text-blue-700">
-                          €{displayEstimatedTotal.toFixed(2)}
+                        <div className="text-lg font-semibold text-blue-700/70">
+                          {displayEstimatedTotal !== null ? `€${displayEstimatedTotal.toFixed(2)}` : '—'}
                         </div>
                       </div>
+                    ) : (
+                      displayEstimatedTotal !== null && (
+                        <div className="text-right">
+                          <div className="text-xs text-slate-500">Estimated total</div>
+                          <div className="text-lg font-semibold text-blue-700">
+                            €{displayEstimatedTotal.toFixed(2)}
+                          </div>
+                        </div>
+                      )
                     )}
                   </div>
 
                   <div className="space-y-3">
                     <div>
-                      <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                        Pick-up date &amp; time
-                      </label>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          Pick-up date &amp; time
+                        </label>
+                        {initialStartDate &&
+                          initialEndDate &&
+                          (startDate !== initialStartDate || endDate !== initialEndDate) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStartDate(initialStartDate);
+                                setEndDate(initialEndDate);
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Reset dates
+                            </button>
+                          )}
+                      </div>
                       <input
                         type="datetime-local"
                         value={startDate}
@@ -558,6 +598,45 @@ export function CarDetailModal({
                         ))}
                       </select>
                     </div>
+
+                    {!startDate || !endDate ? (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                        Select pick-up and return dates to check live availability and dynamic pricing.
+                      </div>
+                    ) : quoteLoading ? (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-800">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        Checking availability &amp; live quote...
+                      </div>
+                    ) : (
+                      !quoteError &&
+                      quote && (
+                        <div
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                            quote.isAvailable
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-red-200 bg-red-50 text-red-700'
+                          }`}
+                        >
+                          {quote.isAvailable ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <span>
+                                Available for selected dates ({displayRentalDays}{' '}
+                                {displayRentalDays === 1 ? 'day' : 'days'})
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                              <span>
+                                {quote.unavailableReason ?? 'Vehicle is not available for selected dates'}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )
+                    )}
 
                     {rentalExtras.length > 0 && (
                       <div className="space-y-1.5 pt-1">
@@ -882,11 +961,22 @@ export function CarDetailModal({
                   ) : client ? (
                     <button
                       type="button"
-                      disabled={reserving}
+                      disabled={
+                        reserving ||
+                        quoteLoading ||
+                        !startDate ||
+                        !endDate ||
+                        Boolean(quoteError) ||
+                        (quote !== null && !quote.isAvailable)
+                      }
                       onClick={handleReserve}
-                      className="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
+                      className="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      {reserving ? 'Reserving...' : 'Reserve this vehicle'}
+                      {reserving
+                        ? 'Reserving...'
+                        : quote !== null && !quote.isAvailable
+                          ? 'Unavailable for selected dates'
+                          : 'Reserve this vehicle'}
                     </button>
                   ) : (
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-center space-y-2.5">

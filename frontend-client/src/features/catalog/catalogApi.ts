@@ -217,6 +217,9 @@ export interface ClientQuotePromoStatus {
 export interface ClientBookingQuoteResponse {
   carID: number;
   rentalDays: number;
+  dailyRate: number | null;
+  isAvailable: boolean;
+  unavailableReason: string | null;
   dropoffLocationID: number;
   dropoffLocationName: string;
   baseRentalTotal: number;
@@ -242,6 +245,19 @@ export function fetchPublicCarDetail(
 ): Promise<PublicCarDetailResponse> {
   return apiRequest<PublicCarDetailResponse>(`/public/cars/${carID}`, {
     query: { startDate, endDate },
+  });
+}
+
+export function fetchPublicBookingQuote(body: {
+  carID: number;
+  startDate: string;
+  endDate: string;
+  dropoffLocationID?: number;
+  extras?: BookingExtraSelection[];
+}): Promise<ClientBookingQuoteResponse> {
+  return apiRequest<ClientBookingQuoteResponse>('/public/cars/quote', {
+    method: 'POST',
+    body,
   });
 }
 

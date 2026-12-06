@@ -372,4 +372,56 @@ test('public catalog extras, live quote calculation, atomic promo/extra validati
   assert.ok(chargeRows[0]);
   assert.equal(Number(chargeRows[0].quantity), 2);
   assert.equal(Number(chargeRows[0].amount), validQuote.extrasTotal);
+
+  // 6. Dynamic public re-quote reflects live date conflicts (isAvailable: false) and clean re-quotes for new dates
+  const overlapQuoteRes = await fetch(`${baseUrl}/public/cars/quote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      carID,
+      startDate,
+      endDate,
+      dropoffLocationID,
+      extras: [{ extraID: activeExtra.extraID, quantity: 1 }],
+    }),
+  });
+  assert.equal(overlapQuoteRes.status, 200);
+  const overlapQuote = (await overlapQuoteRes.json()) as {
+    isAvailable: boolean;
+    unavailableReason: string | null;
+    dailyRate: number | null;
+    rentalDays: number;
+  };
+  assert.equal(overlapQuote.isAvailable, false);
+  assert.match(overlapQuote.unavailableReason ?? '', /already reserved/i);
+  assert.ok(overlapQuote.dailyRate !== null && overlapQuote.dailyRate > 0);
+  assert.equal(overlapQuote.rentalDays, 3);
+
+  const overlapDetailRes = await fetch(
+    `${baseUrl}/public/cars/${carID}?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+  );
+  assert.equal(overlapDetailRes.status, 200);
+  const overlapDetailBody = (await overlapDetailRes.json()) as { car: { isExactAvailable: number } };
+  assert.equal(Number(overlapDetailBody.car.isExactAvailable), 0);
+
+  // Check shifting to 4 available days dynamically increases rentalDays & baseRentalTotal
+  const laterQuoteRes = await fetch(`${baseUrl}/public/cars/quote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      carID,
+      startDate: '2027-07-20T10:00',
+      endDate: '2027-07-24T10:00',
+      dropoffLocationID,
+    }),
+  });
+  assert.equal(laterQuoteRes.status, 200);
+  const laterQuote = (await laterQuoteRes.json()) as {
+    isAvailable: boolean;
+    rentalDays: number;
+    baseRentalTotal: number;
+  };
+  assert.equal(laterQuote.isAvailable, true);
+  assert.equal(laterQuote.rentalDays, 4);
+  assert.ok(laterQuote.baseRentalTotal > validQuote.baseRentalTotal);
 });

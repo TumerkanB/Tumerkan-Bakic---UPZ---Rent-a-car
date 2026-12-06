@@ -329,6 +329,9 @@ export interface ClientQuotePromoStatus {
 export interface ClientBookingQuoteResult {
   carID: number;
   rentalDays: number;
+  dailyRate: number | null;
+  isAvailable: boolean;
+  unavailableReason: string | null;
   dropoffLocationID: number;
   dropoffLocationName: string;
   baseRentalTotal: number;
@@ -351,7 +354,7 @@ type SqlExecutor = Pick<typeof pool, 'query'>;
 
 async function computeClientBookingQuote(
   exec: SqlExecutor,
-  clientID: number,
+  clientID: number | null,
   input: ClientBookingQuoteInput,
 ): Promise<{
   quote: ClientBookingQuoteResult;
@@ -368,7 +371,7 @@ async function computeClientBookingQuote(
   }
 
   const [carRows] = await exec.query<RowDataPacket[]>(
-    `SELECT c.carID, c.branchID, c.categoryID, cc.depositAmount
+    `SELECT c.carID, c.branchID, c.categoryID, c.status AS carStatus, cc.depositAmount
      FROM car c
      JOIN carcategory cc ON cc.categoryID = c.categoryID
      WHERE c.carID = ? AND c.status <> 'Inactive'`,
@@ -412,15 +415,63 @@ async function computeClientBookingQuote(
 
   const [pricingRows] = await exec.query<RowDataPacket[]>(
     `SELECT fn_calculate_price(?, ?, ?) AS baseTotal,
-            fn_loyalty_percent(?) AS loyaltyPercent,
+            COALESCE(fn_get_daily_rate(?, DATE(?)), fn_get_daily_rate(?, CURDATE())) AS dailyRate,
+            fn_is_car_available(?, ?, ?, NULL) AS isSlotAvailable,
+            fn_car_check(?, ?) AS carCheckError,
+            ${clientID !== null ? 'fn_loyalty_percent(?)' : '0'} AS loyaltyPercent,
             GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, ?, ?) / 86400)) AS rentalDays`,
-    [input.carID, startSql, endSql, clientID, startSql, endSql],
+    clientID !== null
+      ? [
+          input.carID,
+          startSql,
+          endSql,
+          input.carID,
+          startSql,
+          input.carID,
+          input.carID,
+          startSql,
+          endSql,
+          input.carID,
+          endSql,
+          clientID,
+          startSql,
+          endSql,
+        ]
+      : [
+          input.carID,
+          startSql,
+          endSql,
+          input.carID,
+          startSql,
+          input.carID,
+          input.carID,
+          startSql,
+          endSql,
+          input.carID,
+          endSql,
+          startSql,
+          endSql,
+        ],
   );
   const pricing = pricingRows[0];
   if (!pricing || pricing.baseTotal === null) {
     throw new BadRequestError('No daily rate defined for this car for the selected period');
   }
 
+  let isAvailable = true;
+  let unavailableReason: string | null = null;
+  if (String(car.carStatus) !== 'Available') {
+    isAvailable = false;
+    unavailableReason = 'Car is not available for reservation (maintenance or inactive)';
+  } else if (pricing.carCheckError) {
+    isAvailable = false;
+    unavailableReason = String(pricing.carCheckError);
+  } else if (Number(pricing.isSlotAvailable) !== 1) {
+    isAvailable = false;
+    unavailableReason = 'Car is already reserved for the selected period';
+  }
+
+  const dailyRate = pricing.dailyRate !== null ? roundCurrency(Number(pricing.dailyRate)) : null;
   const baseRentalTotal = roundCurrency(Number(pricing.baseTotal));
   const rentalDays = Math.max(1, Number(pricing.rentalDays ?? 1));
   const loyaltyDiscountPercent = roundCurrency(Number(pricing.loyaltyPercent ?? 0));
@@ -485,7 +536,7 @@ async function computeClientBookingQuote(
   let appliedDiscountPercent = loyaltyDiscountAmount > 0 ? loyaltyDiscountPercent : 0;
   let appliedDiscountAmount = loyaltyDiscountAmount;
 
-  if (input.promoCode) {
+  if (input.promoCode && clientID !== null) {
     const code = input.promoCode.trim().toUpperCase();
     const [promoRows] = await exec.query<RowDataPacket[]>(
       `SELECT promoCodeID, code, description, discountType, discountValue,
@@ -575,6 +626,9 @@ async function computeClientBookingQuote(
     quote: {
       carID: input.carID,
       rentalDays,
+      dailyRate,
+      isAvailable,
+      unavailableReason,
       dropoffLocationID: Number(dropoffRow.locationID),
       dropoffLocationName: String(dropoffRow.locationName),
       baseRentalTotal,
@@ -599,6 +653,13 @@ async function computeClientBookingQuote(
   };
 }
 
+export async function getPublicBookingQuote(
+  input: ClientBookingQuoteInput,
+): Promise<ClientBookingQuoteResult> {
+  const { quote } = await computeClientBookingQuote(pool, null, input);
+  return quote;
+}
+
 export async function getClientBookingQuote(
   clientID: number,
   input: ClientBookingQuoteInput,
@@ -609,13 +670,17 @@ export async function getClientBookingQuote(
 
 export async function createClientReservation(clientID: number, input: CreateClientReservationInput) {
   return withDbSession(null, async (conn) => {
-    // Pre-validate dates, car, drop-off location, extras, and promo code BEFORE sp_create_reservation
-    // commits the new reservation row, so invalid promo codes or extras never leave an orphan booking.
+    // Pre-validate dates, car, drop-off location, availability, extras, and promo code BEFORE
+    // sp_create_reservation commits the new reservation row, so invalid requests never leave orphans.
     const { quote, carBranchID, startSql, endSql, mergedExtras } = await computeClientBookingQuote(
       conn,
       clientID,
       input,
     );
+
+    if (!quote.isAvailable) {
+      throw new BadRequestError(quote.unavailableReason ?? 'Vehicle is not available for the selected period');
+    }
 
     if (input.promoCode && quote.promo && !quote.promo.applied) {
       throw new BadRequestError(quote.promo.error ?? 'Promo code could not be applied');
