@@ -9,6 +9,7 @@ import {
   carImageParamsSchema,
   categoryBodySchema,
   createCarBodySchema,
+  fleetCalendarQuerySchema,
   idParamsSchema,
   listCarsQuerySchema,
   maintenanceBodySchema,
@@ -20,6 +21,7 @@ import {
   setCarPriceSchema,
   updateCarBodySchema,
   type CreateCarInput,
+  type FleetCalendarQuery,
   type ListCarsQuery,
   type UpdateCarInput,
 } from './fleet.schema.js';
@@ -42,6 +44,7 @@ import {
   getCarById,
   getCarWorkspace,
   getCatalogData,
+  getFleetCalendar,
   listAllCategoriesAdmin,
   listBranches,
   listCars,
@@ -67,6 +70,18 @@ fleetRouter.get('/cars', validate({ query: listCarsQuerySchema }), async (req, r
   const result = await listCars(req.query as unknown as ListCarsQuery, req.user!.branchID);
   res.json(result);
 });
+
+fleetRouter.get(
+  '/cars/calendar',
+  validate({ query: fleetCalendarQuerySchema }),
+  async (req, res) => {
+    const result = await getFleetCalendar(
+      req.query as unknown as FleetCalendarQuery,
+      req.user!.branchID,
+    );
+    res.json(result);
+  },
+);
 
 fleetRouter.post(
   '/cars',

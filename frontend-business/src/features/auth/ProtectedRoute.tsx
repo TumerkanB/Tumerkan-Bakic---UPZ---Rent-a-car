@@ -28,9 +28,11 @@ export function ProtectedRoute() {
 
 export function PermissionRoute({
   permission,
+  anyOf,
   adminOnly,
 }: {
   permission?: string;
+  anyOf?: string[];
   adminOnly?: boolean;
 }) {
   const { isAdmin, hasPermission } = useAuth();
@@ -39,6 +41,9 @@ export function PermissionRoute({
     return <ForbiddenPage />;
   }
   if (permission && !hasPermission(permission)) {
+    return <ForbiddenPage />;
+  }
+  if (anyOf && anyOf.length > 0 && !anyOf.some((p) => hasPermission(p))) {
     return <ForbiddenPage />;
   }
   return <Outlet />;

@@ -1,6 +1,6 @@
 import { Car, Check } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { useAuth } from '../auth/AuthContext';
@@ -16,6 +16,7 @@ import {
 export function NewReservationPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { showSuccess, showError } = useToast();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -25,17 +26,23 @@ export function NewReservationPage() {
   const [clientSearch, setClientSearch] = useState('');
 
   const [startDate, setStartDate] = useState(() => {
+    const fromParam = searchParams.get('startDate');
+    if (fromParam) return fromParam;
     const d = new Date();
     d.setHours(d.getHours() + 1, 0, 0, 0);
     return d.toISOString().slice(0, 16);
   });
   const [endDate, setEndDate] = useState(() => {
+    const endParam = searchParams.get('endDate');
+    if (endParam) return endParam;
     const d = new Date();
     d.setDate(d.getDate() + 3);
     d.setHours(10, 0, 0, 0);
     return d.toISOString().slice(0, 16);
   });
-  const [pickupBranchID, setPickupBranchID] = useState(user?.branchID ? String(user.branchID) : '');
+  const [pickupBranchID, setPickupBranchID] = useState(
+    user?.branchID ? String(user.branchID) : (searchParams.get('branchID') ?? ''),
+  );
   const [dropoffLocationID, setDropoffLocationID] = useState('');
 
   const [availableCars, setAvailableCars] = useState<AvailableCarCard[]>([]);

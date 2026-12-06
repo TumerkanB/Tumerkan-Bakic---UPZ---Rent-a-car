@@ -1,4 +1,4 @@
-import { AlertOctagon, Award, Building2, Calendar, Car, ChevronDown, ClipboardCheck, Coins, CreditCard, FileCheck, FileText, Globe, History, LayoutDashboard, LogOut, MapPin, Percent, Settings, Shield, ShieldAlert, Tag, UserCircle, Users, Wrench } from 'lucide-react';
+import { AlertOctagon, Award, Building2, Calendar, CalendarRange, Car, ChevronDown, ClipboardCheck, Coins, CreditCard, FileCheck, FileText, Globe, History, LayoutDashboard, LogOut, MapPin, Percent, Settings, Shield, ShieldAlert, Tag, UserCircle, Users, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { ROUTES } from '../../config/constants';
@@ -90,6 +90,13 @@ export function AppLayout() {
                 Drop-off Locations
               </NavLink>
             </>
+          )}
+
+          {(hasPermission('MANAGE_CARS') || hasPermission('MANAGE_RESERVATIONS')) && (
+            <NavLink to={ROUTES.CARS_CALENDAR} className={navLinkClass}>
+              <CalendarRange className="h-4 w-4" />
+              Fleet Calendar
+            </NavLink>
           )}
 
           {hasPermission('MANAGE_RESERVATIONS') && (

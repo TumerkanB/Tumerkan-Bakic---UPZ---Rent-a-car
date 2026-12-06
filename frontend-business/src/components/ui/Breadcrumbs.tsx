@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router';
 const SEGMENT_LABELS: Record<string, string> = {
   profile: 'Profile',
   cars: 'Cars',
+  calendar: 'Fleet Calendar',
   catalog: 'Manufacturers, Brands & Models',
   new: 'New',
   branches: 'Branches',

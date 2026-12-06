@@ -9,6 +9,7 @@ export const ROUTES = Object.freeze({
   DROPOFFS: '/dropoffs',
   CARS_CATALOG: '/cars/catalog',
   CARS_MANAGE: '/cars',
+  CARS_CALENDAR: '/cars/calendar',
   CARS_REGISTER: '/cars/new',
   CARS_DETAIL: '/cars/:carID',
   CLIENTS: '/clients',

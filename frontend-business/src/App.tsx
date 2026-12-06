@@ -23,6 +23,7 @@ const InvoicesPage = lazy(() => import('./features/finance/InvoicesPage').then((
 const PaymentsPage = lazy(() => import('./features/finance/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const CarDetailPage = lazy(() => import('./features/fleet/CarDetailPage').then((m) => ({ default: m.CarDetailPage })));
 const CatalogManagementPage = lazy(() => import('./features/fleet/CatalogManagementPage').then((m) => ({ default: m.CatalogManagementPage })));
+const FleetCalendarPage = lazy(() => import('./features/fleet/FleetCalendarPage').then((m) => ({ default: m.FleetCalendarPage })));
 const FleetPage = lazy(() => import('./features/fleet/FleetPage').then((m) => ({ default: m.FleetPage })));
 const RegisterCarPage = lazy(() => import('./features/fleet/RegisterCarPage').then((m) => ({ default: m.RegisterCarPage })));
 const BranchesPage = lazy(() => import('./features/locations/BranchesPage').then((m) => ({ default: m.BranchesPage })));
@@ -66,6 +67,10 @@ export function App() {
                   <Route element={<PermissionRoute permission="VIEW_REPORTS" />}>
                     <Route path={ROUTES.HOME} element={<DashboardPage />} />
                     <Route path={ROUTES.AUDIT_LOGS} element={<AuditLogsPage />} />
+                  </Route>
+
+                  <Route element={<PermissionRoute anyOf={['MANAGE_CARS', 'MANAGE_RESERVATIONS']} />}>
+                    <Route path={ROUTES.CARS_CALENDAR} element={<FleetCalendarPage />} />
                   </Route>
 
                   <Route element={<PermissionRoute permission="MANAGE_CARS" />}>

@@ -1,4 +1,4 @@
-import { AlertTriangle, Car, Eye, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarRange, Car, Eye, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -222,13 +222,22 @@ export function FleetPage() {
           <h1 className="text-2xl font-semibold text-slate-900">Manage Cars</h1>
           <p className="text-sm text-slate-500">Vehicles, gallery, pricing, compliance, and maintenance.</p>
         </div>
-        <Link
-          to={ROUTES.CARS_REGISTER}
-          className="inline-flex items-center gap-2 self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          <Plus className="h-4 w-4" />
-          Register new car
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <Link
+            to={ROUTES.CARS_CALENDAR}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <CalendarRange className="h-4 w-4" />
+            Fleet calendar
+          </Link>
+          <Link
+            to={ROUTES.CARS_REGISTER}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            Register new car
+          </Link>
+        </div>
       </div>
 
       <DataTable

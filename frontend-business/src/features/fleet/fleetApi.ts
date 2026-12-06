@@ -212,6 +212,95 @@ export function fetchCars(filter: CarsFilter = {}): Promise<PaginatedResponse<Ca
   });
 }
 
+export interface FleetCalendarCar {
+  carID: number;
+  plate: string;
+  color: string | null;
+  fuelType: 'Gas' | 'Diesel' | 'Electric' | 'Hybrid';
+  transmission: 'Manual' | 'Automatic';
+  status: 'Available' | 'Maintenance' | 'Inactive';
+  currentMileage: number;
+  nextServiceDate: string | null;
+  nextServiceMileage: number | null;
+  modelName: string;
+  brandName: string;
+  categoryID: number;
+  categoryName: string;
+  branchID: number;
+  branchName: string;
+  dailyRate: number | null;
+  issues: string | null;
+}
+
+export interface FleetCalendarReservation {
+  reservationID: number;
+  carID: number;
+  clientID: number;
+  clientName: string;
+  clientPhone: string | null;
+  startDate: string;
+  endDate: string;
+  returnedAt: string | null;
+  status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
+  confirmedAt: string | null;
+  dateChangeStatus: 'Pending' | 'Approved' | 'Rejected' | null;
+  pickupBranch: string;
+  dropoffPlace: string;
+  isOverdue: number;
+}
+
+export interface FleetCalendarMaintenance {
+  maintenanceID: number;
+  carID: number;
+  serviceType: 'Service' | 'Repair' | 'Tyres' | 'Inspection' | 'Other';
+  serviceDate: string;
+  nextDueDate: string | null;
+  cost: number;
+  performedBy: string | null;
+  description: string | null;
+}
+
+export interface FleetCalendarResponse {
+  window: {
+    fromDate: string;
+    toDate: string;
+    days: number;
+  };
+  summary: {
+    totalVehicles: number;
+    availableNow: number;
+    inMaintenanceNow: number;
+    activeBookings: number;
+    unconfirmedBookings: number;
+    occupancyPercent: number;
+  };
+  cars: FleetCalendarCar[];
+  reservations: FleetCalendarReservation[];
+  maintenance: FleetCalendarMaintenance[];
+}
+
+export function fetchFleetCalendar(query: {
+  fromDate?: string;
+  days?: number;
+  branchID?: number;
+  categoryID?: number;
+  status?: 'Available' | 'Maintenance' | 'Inactive' | 'All';
+  search?: string;
+  includeCancelled?: boolean;
+} = {}): Promise<FleetCalendarResponse> {
+  return apiRequest<FleetCalendarResponse>('/fleet/cars/calendar', {
+    query: {
+      fromDate: query.fromDate,
+      days: query.days,
+      branchID: query.branchID,
+      categoryID: query.categoryID,
+      status: query.status,
+      search: query.search,
+      includeCancelled: query.includeCancelled ? 'true' : 'false',
+    },
+  });
+}
+
 export function fetchCarWorkspace(carID: number): Promise<CarWorkspaceResponse> {
   return apiRequest<CarWorkspaceResponse>(`/fleet/cars/${carID}/workspace`);
 }

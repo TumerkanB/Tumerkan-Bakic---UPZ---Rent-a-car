@@ -1,7 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool, withDbSession, withTransaction } from '../../db/pool.js';
 import { BadRequestError, NotFoundError } from '../../errors/AppError.js';
-import type { CreateCarInput, ListCarsQuery, UpdateCarInput } from './fleet.schema.js';
+import type { CreateCarInput, FleetCalendarQuery, ListCarsQuery, UpdateCarInput } from './fleet.schema.js';
 
 interface CarRow extends RowDataPacket {
   carID: number;
@@ -141,6 +141,161 @@ export async function listCars(query: ListCarsQuery, userBranchId: number | null
       total,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     },
+  };
+}
+
+function addIsoDays(isoDate: string, offsetDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d! + offsetDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function getFleetCalendar(
+  query: FleetCalendarQuery,
+  userBranchId: number | null = null,
+) {
+  const fromDate = query.fromDate ?? new Date().toISOString().slice(0, 10);
+  const toDate = addIsoDays(fromDate, query.days - 1);
+  const windowStartSql = `${fromDate} 00:00:00`;
+  const windowEndSql = `${toDate} 23:59:59`;
+
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (userBranchId !== null) {
+    conditions.push('c.branchID = ?');
+    params.push(userBranchId);
+  } else if (query.branchID) {
+    conditions.push('c.branchID = ?');
+    params.push(query.branchID);
+  }
+  if (query.categoryID) {
+    conditions.push('c.categoryID = ?');
+    params.push(query.categoryID);
+  }
+  if (query.status === 'All') {
+    conditions.push(`c.status <> 'Inactive'`);
+  } else {
+    conditions.push('c.status = ?');
+    params.push(query.status);
+  }
+  if (query.search) {
+    conditions.push('(c.plate LIKE ? OR mo.modelName LIKE ? OR b.brandName LIKE ? OR m.name LIKE ?)');
+    const pattern = `%${query.search}%`;
+    params.push(pattern, pattern, pattern, pattern);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const [cars] = await pool.query<RowDataPacket[]>(
+    `SELECT c.carID, c.plate, c.color, c.fuelType, c.transmission, c.status, c.currentMileage,
+            DATE_FORMAT(c.nextServiceDate, '%Y-%m-%d') AS nextServiceDate,
+            c.nextServiceMileage,
+            mo.modelName, b.brandName,
+            cc.categoryID, cc.categoryName,
+            br.branchID, br.branchName,
+            COALESCE(fn_get_daily_rate(c.carID, ?), fn_get_daily_rate(c.carID, CURDATE())) AS dailyRate,
+            vc.issues
+     FROM car c
+     JOIN model mo ON mo.modelID = c.modelID
+     JOIN brand b ON b.brandID = mo.brandID
+     JOIN manufacturer m ON m.manufacturerID = b.manufacturerID
+     JOIN carcategory cc ON cc.categoryID = c.categoryID
+     JOIN branch br ON br.branchID = c.branchID
+     LEFT JOIN view_carcompliance vc ON vc.carID = c.carID
+     ${whereClause}
+     ORDER BY br.branchName ASC, cc.categoryName ASC, b.brandName ASC, mo.modelName ASC, c.plate ASC
+     LIMIT 200`,
+    [fromDate, ...params],
+  );
+
+  let reservations: RowDataPacket[] = [];
+  let maintenance: RowDataPacket[] = [];
+
+  if (cars.length > 0) {
+    const carIDs = cars.map((c) => Number(c.carID));
+    const placeholders = carIDs.map(() => '?').join(', ');
+    const statusFilter = query.includeCancelled === 'true' ? '' : `AND r.status <> 'Cancelled'`;
+
+    const [resRows] = await pool.query<RowDataPacket[]>(
+      `SELECT r.reservationID, r.carID, r.clientID,
+              CONCAT(cl.name, ' ', cl.surname) AS clientName,
+              cl.phone AS clientPhone,
+              DATE_FORMAT(r.startDate, '%Y-%m-%d %H:%i:%s') AS startDate,
+              DATE_FORMAT(r.endDate, '%Y-%m-%d %H:%i:%s') AS endDate,
+              DATE_FORMAT(r.returnedAt, '%Y-%m-%d %H:%i:%s') AS returnedAt,
+              r.status, r.confirmedAt, r.dateChangeStatus,
+              pb.branchName AS pickupBranch,
+              COALESCE(dl.locationName, pb.branchName) AS dropoffPlace,
+              (r.status = 'Active' AND r.endDate < NOW()) AS isOverdue
+       FROM reservation r
+       JOIN \`client\` cl ON cl.clientID = r.clientID
+       JOIN branch pb ON pb.branchID = r.pickupBranchID
+       LEFT JOIN dropofflocation dl ON dl.locationID = r.dropoffLocationID
+       WHERE r.carID IN (${placeholders})
+         ${statusFilter}
+         AND r.startDate <= ?
+         AND COALESCE(r.returnedAt, r.endDate) >= ?
+       ORDER BY r.carID ASC, r.startDate ASC`,
+      [...carIDs, windowEndSql, windowStartSql],
+    );
+    reservations = resRows;
+
+    const [maintRows] = await pool.query<RowDataPacket[]>(
+      `SELECT m.maintenanceID, m.carID, m.serviceType,
+              DATE_FORMAT(m.serviceDate, '%Y-%m-%d') AS serviceDate,
+              DATE_FORMAT(m.nextDueDate, '%Y-%m-%d') AS nextDueDate,
+              m.cost, m.performedBy, m.description
+       FROM maintenancerecord m
+       WHERE m.carID IN (${placeholders})
+         AND ((m.serviceDate BETWEEN ? AND ?) OR (m.nextDueDate BETWEEN ? AND ?))
+       ORDER BY m.serviceDate ASC`,
+      [...carIDs, fromDate, toDate, fromDate, toDate],
+    );
+    maintenance = maintRows;
+  }
+
+  // Compute day-by-day utilization across non-cancelled bookings
+  const operationalCars = cars.filter((c) => c.status !== 'Inactive');
+  let bookedCarDays = 0;
+  const activeResList = reservations.filter((r) => r.status !== 'Cancelled');
+  const dayDates = Array.from({ length: query.days }, (_, idx) => addIsoDays(fromDate, idx));
+
+  for (const car of operationalCars) {
+    const cid = Number(car.carID);
+    const carBookings = activeResList.filter((r) => Number(r.carID) === cid);
+    for (const dayIso of dayDates) {
+      const dayStart = `${dayIso} 00:00:00`;
+      const dayEnd = `${dayIso} 23:59:59`;
+      const isBooked = carBookings.some((b) => {
+        const effectiveEnd = String(b.returnedAt ?? b.endDate);
+        return String(b.startDate) <= dayEnd && effectiveEnd >= dayStart;
+      });
+      if (isBooked) bookedCarDays++;
+    }
+  }
+
+  const totalCarDays = operationalCars.length * query.days;
+  const occupancyPercent =
+    totalCarDays > 0 ? Math.round((bookedCarDays / totalCarDays) * 1000) / 10 : 0;
+
+  return {
+    window: {
+      fromDate,
+      toDate,
+      days: query.days,
+    },
+    summary: {
+      totalVehicles: cars.length,
+      availableNow: cars.filter((c) => c.status === 'Available').length,
+      inMaintenanceNow: cars.filter((c) => c.status === 'Maintenance').length,
+      activeBookings: activeResList.filter((r) => r.status === 'Active').length,
+      unconfirmedBookings: activeResList.filter((r) => r.status === 'Pending' && !r.confirmedAt).length,
+      occupancyPercent,
+    },
+    cars,
+    reservations,
+    maintenance,
   };
 }
 

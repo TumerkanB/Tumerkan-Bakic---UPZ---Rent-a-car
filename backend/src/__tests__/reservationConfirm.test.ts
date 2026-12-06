@@ -155,14 +155,19 @@ test('admin must confirm reservation before rental start and RBAC blocks non-adm
   });
   assert.equal(empConfirm.status, 403);
 
-  // Filter confirmed=false includes the unconfirmed reservation
+  // Filter confirmed=false includes the unconfirmed reservation and returns only unconfirmed Pending rows
   const listUnconf = await fetch(`${baseUrl}/reservations?confirmed=false&q=${createdReservationId}`, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
   assert.equal(listUnconf.status, 200);
   const listUnconfJson = (await listUnconf.json()) as { data: { reservationID: number; confirmedAt: string | null }[] };
-  assert.equal(listUnconfJson.data.length, 1);
-  assert.equal(listUnconfJson.data[0]!.confirmedAt, null);
+  const unconfMatch = listUnconfJson.data.find((r) => r.reservationID === createdReservationId);
+  assert.ok(unconfMatch);
+  assert.equal(unconfMatch.confirmedAt, null);
+  assert.equal(
+    listUnconfJson.data.every((r) => r.confirmedAt === null),
+    true,
+  );
 
   // Admin confirms the reservation
   const adminConfirm = await fetch(`${baseUrl}/reservations/${createdReservationId}/confirm`, {
@@ -199,6 +204,10 @@ test('admin must confirm reservation before rental start and RBAC blocks non-adm
   });
   assert.equal(listConf.status, 200);
   const listConfJson = (await listConf.json()) as { data: { reservationID: number; confirmedAt: string | null }[] };
-  assert.equal(listConfJson.data.length, 1);
-  assert.ok(listConfJson.data[0]!.confirmedAt);
+  const confMatch = listConfJson.data.find((r) => r.reservationID === createdReservationId);
+  assert.ok(confMatch?.confirmedAt);
+  assert.equal(
+    listConfJson.data.every((r) => Boolean(r.confirmedAt)),
+    true,
+  );
 });

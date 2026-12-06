@@ -1,4 +1,4 @@
-import { Car, CheckCircle2, Eye, Plus } from 'lucide-react';
+import { CalendarRange, Car, CheckCircle2, Eye, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
@@ -223,13 +223,22 @@ export function ReservationsPage() {
           <h1 className="text-2xl font-semibold text-slate-900">Reservations</h1>
           <p className="text-sm text-slate-500">Bookings, handovers, returns, charges, and settlements.</p>
         </div>
-        <Link
-          to={ROUTES.RESERVATION_NEW}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          <Plus className="h-4 w-4" />
-          New reservation
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to={ROUTES.CARS_CALENDAR}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <CalendarRange className="h-4 w-4" />
+            Fleet calendar
+          </Link>
+          <Link
+            to={ROUTES.RESERVATION_NEW}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            New reservation
+          </Link>
+        </div>
       </div>
 
       <DataTable

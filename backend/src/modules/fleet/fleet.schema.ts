@@ -140,6 +140,20 @@ export const markRepairedSchema = z.object({
   repairCost: z.coerce.number().min(0),
 });
 
+export const fleetCalendarQuerySchema = z.object({
+  fromDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+    .optional(),
+  days: z.coerce.number().int().min(7).max(45).default(14),
+  branchID: z.coerce.number().int().positive().optional(),
+  categoryID: z.coerce.number().int().positive().optional(),
+  status: z.enum(['Available', 'Maintenance', 'Inactive', 'All']).default('All'),
+  search: z.string().trim().max(100).optional(),
+  includeCancelled: z.enum(['true', 'false']).default('false'),
+});
+
 export type ListCarsQuery = z.infer<typeof listCarsQuerySchema>;
+export type FleetCalendarQuery = z.infer<typeof fleetCalendarQuerySchema>;
 export type CreateCarInput = z.infer<typeof createCarBodySchema>;
 export type UpdateCarInput = z.infer<typeof updateCarBodySchema>;
