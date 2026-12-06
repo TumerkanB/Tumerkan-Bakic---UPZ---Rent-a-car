@@ -354,8 +354,61 @@ export function fetchConditionReports(q?: string) {
       plate: string;
       brandName: string;
       modelName: string;
+      clientName?: string;
+      pickupBranch?: string;
       recordedBy: string | null;
       photoCount: number;
     }[];
   }>('/reservations/conditions', { query: { q } });
+}
+
+export interface ConditionReportDetailPayload {
+  report: {
+    conditionID: number;
+    reservationID: number;
+    stage: 'Pickup' | 'Return';
+    recordedAt: string;
+    mileage: number;
+    fuelPercent: number;
+    isClean: number;
+    existingDamage: string | null;
+    notes: string | null;
+    recordedBy: string | null;
+    startDate: string;
+    endDate: string;
+    returnedAt: string | null;
+    reservationStatus: string;
+    clientID: number;
+    clientName: string;
+    clientEmail: string;
+    clientPhone: string | null;
+    carID: number;
+    plate: string;
+    color: string | null;
+    fuelType: string;
+    transmission: string;
+    modelName: string;
+    brandName: string;
+    categoryName: string;
+    pickupBranch: string;
+    dropoffPlace: string;
+  };
+  photos: {
+    photoID: number;
+    conditionID: number;
+    fileReference: string;
+    caption: string | null;
+  }[];
+  comparison: {
+    pickupMileage: number | null;
+    returnMileage: number | null;
+    distanceDriven: number | null;
+    pickupFuel: number | null;
+    returnFuel: number | null;
+    fuelUsedPercent: number | null;
+  } | null;
+}
+
+export function fetchConditionReportDetail(conditionID: number): Promise<ConditionReportDetailPayload> {
+  return apiRequest<ConditionReportDetailPayload>(`/reservations/conditions/${conditionID}`);
 }

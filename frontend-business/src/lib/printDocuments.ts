@@ -1,6 +1,9 @@
 import type { ClientWorkspaceResponse } from '../features/clients/clientsApi';
 import type { fetchInvoiceDetail, PaymentRow } from '../features/finance/financeApi';
-import type { ReservationWorkspace } from '../features/reservations/reservationsApi';
+import type {
+  ConditionReportDetailPayload,
+  ReservationWorkspace,
+} from '../features/reservations/reservationsApi';
 import { escapeHtml, printHtmlDocument } from './exportUtils';
 
 export type InvoiceDetailPayload = Awaited<ReturnType<typeof fetchInvoiceDetail>>;
@@ -326,4 +329,137 @@ export function printClientSummary(ws: ClientWorkspaceResponse): void {
     </div>`;
 
   printHtmlDocument(`Client-${c.clientID}`, body);
+}
+
+function resolveMediaUrl(fileReference: string): string {
+  if (/^https?:\/\//i.test(fileReference) || fileReference.startsWith('data:')) {
+    return fileReference;
+  }
+  try {
+    return new URL(fileReference, window.location.origin).href;
+  } catch {
+    return fileReference;
+  }
+}
+
+export function printConditionReportDocument(detail: ConditionReportDetailPayload): void {
+  const r = detail.report;
+  const fuelPct = Math.max(0, Math.min(100, Number(r.fuelPercent ?? 0)));
+
+  const photosHtml = detail.photos.length
+    ? `
+      <div style="margin-top: 14px;">
+        <div class="box-title">Inspection Photos (${detail.photos.length})</div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+          ${detail.photos
+            .map(
+              (ph) => `
+            <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; background: #fff;">
+              <img src="${escapeHtml(resolveMediaUrl(ph.fileReference))}" alt="${escapeHtml(ph.caption ?? 'Inspection photo')}" style="width: 100%; height: 115px; object-fit: cover; border-radius: 4px; display: block;" />
+              ${ph.caption ? `<div style="margin-top: 4px; font-size: 10px; color: #475569;">${escapeHtml(ph.caption)}</div>` : ''}
+            </div>`,
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+
+  const compareHtml = detail.comparison
+    ? `
+      <div class="box" style="margin-bottom: 14px;">
+        <div class="box-title">Pick-up vs Return Summary</div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 11px;">
+          <div><strong>Pick-up:</strong> ${detail.comparison.pickupMileage !== null ? `${Number(detail.comparison.pickupMileage).toLocaleString()} km` : '—'} · ${detail.comparison.pickupFuel ?? '—'}%</div>
+          <div><strong>Return:</strong> ${detail.comparison.returnMileage !== null ? `${Number(detail.comparison.returnMileage).toLocaleString()} km` : '—'} · ${detail.comparison.returnFuel ?? '—'}%</div>
+          <div><strong>Driven / Fuel Used:</strong> ${detail.comparison.distanceDriven !== null ? `${Number(detail.comparison.distanceDriven).toLocaleString()} km` : '—'} · ${detail.comparison.fuelUsedPercent ?? '—'}%</div>
+        </div>
+      </div>`
+    : '';
+
+  const body = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">RentACar Platform</div>
+        <div class="brand-sub">Vehicle Condition &amp; Handover Inspection Sheet</div>
+      </div>
+      <div class="doc-title">
+        <h1>Inspection #${r.conditionID}</h1>
+        <div class="doc-meta">
+          Stage: <span class="badge">${escapeHtml(r.stage)}</span>
+          · Recorded: ${escapeHtml(new Date(r.recordedAt).toLocaleString())}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="box">
+        <div class="box-title">Vehicle &amp; Rental Itinerary</div>
+        <div class="kv-row"><span class="kv-label">Reservation #</span><span class="kv-val mono">#${r.reservationID} (${escapeHtml(r.reservationStatus)})</span></div>
+        <div class="kv-row"><span class="kv-label">Vehicle</span><span class="kv-val">${escapeHtml(`${r.brandName} ${r.modelName}`)}</span></div>
+        <div class="kv-row"><span class="kv-label">Plate / Category</span><span class="kv-val mono">${escapeHtml(r.plate)} · ${escapeHtml(r.categoryName)}</span></div>
+        <div class="kv-row"><span class="kv-label">Specs</span><span class="kv-val">${escapeHtml(`${r.transmission} · ${r.fuelType}${r.color ? ` · ${r.color}` : ''}`)}</span></div>
+        <div class="kv-row"><span class="kv-label">Pick-up / Drop-off</span><span class="kv-val">${escapeHtml(r.pickupBranch)} → ${escapeHtml(r.dropoffPlace)}</span></div>
+      </div>
+
+      <div class="box">
+        <div class="box-title">Customer &amp; Inspector</div>
+        <div class="kv-row"><span class="kv-label">Customer</span><span class="kv-val">${escapeHtml(r.clientName)}</span></div>
+        <div class="kv-row"><span class="kv-label">Email</span><span class="kv-val">${escapeHtml(r.clientEmail)}</span></div>
+        ${r.clientPhone ? `<div class="kv-row"><span class="kv-label">Phone</span><span class="kv-val">${escapeHtml(r.clientPhone)}</span></div>` : ''}
+        <div class="kv-row"><span class="kv-label">Rental Dates</span><span class="kv-val">${escapeHtml(new Date(r.startDate).toLocaleDateString())} – ${escapeHtml(new Date(r.endDate).toLocaleDateString())}</span></div>
+        <div class="kv-row"><span class="kv-label">Recorded By</span><span class="kv-val">${escapeHtml(r.recordedBy ?? 'Staff')}</span></div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px;">
+      <div class="box">
+        <div class="box-title">Odometer Mileage</div>
+        <div style="font-size: 16px; font-weight: 700;">${Number(r.mileage).toLocaleString()} km</div>
+      </div>
+      <div class="box">
+        <div class="box-title">Fuel Level</div>
+        <div style="font-size: 16px; font-weight: 700;">${fuelPct}%</div>
+        <div style="margin-top: 6px; height: 7px; border-radius: 4px; background: #e2e8f0; overflow: hidden;">
+          <div style="width: ${fuelPct}%; height: 100%; background: #2563eb;"></div>
+        </div>
+      </div>
+      <div class="box">
+        <div class="box-title">Cleanliness</div>
+        <div style="font-size: 16px; font-weight: 700;">${r.isClean === 1 ? 'Clean / Ready' : 'Requires Cleaning'}</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="box">
+        <div class="box-title">Existing Damage / Marks</div>
+        <div style="min-height: 44px; white-space: pre-wrap;">${escapeHtml(r.existingDamage || 'No existing damage noted.')}</div>
+      </div>
+      <div class="box">
+        <div class="box-title">Inspector Remarks</div>
+        <div style="min-height: 44px; white-space: pre-wrap;">${escapeHtml(r.notes || 'No additional remarks.')}</div>
+      </div>
+    </div>
+
+    ${compareHtml}
+    ${photosHtml}
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 26px; page-break-inside: avoid;">
+      <div style="border-top: 1px solid #94a3b8; padding-top: 8px; font-size: 11px;">
+        <div style="font-weight: 700; color: #0f172a;">Staff / Inspector Confirmation</div>
+        <div style="color: #64748b; margin-top: 2px;">${escapeHtml(r.recordedBy ?? 'Authorized Staff')} · Date: _______________</div>
+        <div style="margin-top: 28px; border-bottom: 1px dashed #cbd5e1;"></div>
+      </div>
+      <div style="border-top: 1px solid #94a3b8; padding-top: 8px; font-size: 11px;">
+        <div style="font-weight: 700; color: #0f172a;">Customer / Driver Signature</div>
+        <div style="color: #64748b; margin-top: 2px;">${escapeHtml(r.clientName)} acknowledges recorded condition &amp; fuel/mileage.</div>
+        <div style="margin-top: 28px; border-bottom: 1px dashed #cbd5e1;"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Condition Report #${r.conditionID} · Reservation #${r.reservationID}</span>
+      <span>Printed ${escapeHtml(new Date().toLocaleString())}</span>
+    </div>`;
+
+  printHtmlDocument(`Condition-${r.conditionID}-Res-${r.reservationID}`, body);
 }

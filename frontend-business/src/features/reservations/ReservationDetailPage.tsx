@@ -7,7 +7,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
-import { printInvoiceDocument, printPaymentReceipt, printReservationSummary } from '../../lib/printDocuments';
+import { printConditionReportDocument, printInvoiceDocument, printPaymentReceipt, printReservationSummary } from '../../lib/printDocuments';
 import { useAuth } from '../auth/AuthContext';
 import { fetchInvoiceDetail } from '../finance/financeApi';
 import {
@@ -19,6 +19,7 @@ import {
   cancelReservation,
   completeRental,
   confirmReservation,
+  fetchConditionReportDetail,
   fetchReservationWorkspace,
   issueReservationInvoice,
   recordCondition,
@@ -632,24 +633,61 @@ export function ReservationDetailPage() {
             </form>
           )}
 
-          {/* Condition Comparison */}
-          {ws.conditionCompare && (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs">
-              <h2 className="text-sm font-semibold text-slate-900">Condition Comparison</h2>
-              <div className="mt-2 grid grid-cols-3 gap-4 text-slate-600">
-                <div>
-                  Pick-up: {ws.conditionCompare.pickupMileage ?? '—'} km ·{' '}
-                  {ws.conditionCompare.pickupFuel ?? '—'}%
-                </div>
-                <div>
-                  Return: {ws.conditionCompare.returnMileage ?? '—'} km ·{' '}
-                  {ws.conditionCompare.returnFuel ?? '—'}%
-                </div>
-                <div>
-                  Driven: {ws.conditionCompare.distanceDriven ?? '—'} km · Fuel used:{' '}
-                  {ws.conditionCompare.fuelUsedPercent ?? '—'}%
-                </div>
+          {/* Recorded Condition Reports & Comparison */}
+          {(ws.conditions.length > 0 || ws.conditionCompare) && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">Inspection Reports</h2>
+                {ws.conditionCompare && (
+                  <div className="flex flex-wrap gap-3 text-slate-600">
+                    <span>
+                      Driven: <strong className="text-slate-900">{ws.conditionCompare.distanceDriven ?? '—'} km</strong>
+                    </span>
+                    <span>
+                      Fuel used: <strong className="text-slate-900">{ws.conditionCompare.fuelUsedPercent ?? '—'}%</strong>
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {ws.conditions.length > 0 && (
+                <div className="divide-y divide-slate-100 border-t border-slate-100">
+                  {ws.conditions.map((cond) => {
+                    const photoCount = ws.photos.filter((p) => p.conditionID === cond.conditionID).length;
+                    return (
+                      <div key={cond.conditionID} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <StatusBadge status={cond.stage === 'Pickup' ? 'Active' : 'Completed'} />
+                            <span className="font-semibold text-slate-900">{cond.stage} Inspection</span>
+                            <span className="text-slate-500">· {new Date(cond.recordedAt).toLocaleString()}</span>
+                          </div>
+                          <div className="text-slate-600">
+                            {Number(cond.mileage).toLocaleString()} km · Fuel {cond.fuelPercent}% ·{' '}
+                            {cond.isClean === 1 ? 'Clean' : 'Needs cleaning'}
+                            {photoCount > 0 ? ` · ${photoCount} photo(s)` : ''}
+                            {cond.existingDamage ? ` · Damage: ${cond.existingDamage}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            fetchConditionReportDetail(cond.conditionID)
+                              .then(printConditionReportDocument)
+                              .catch((err) =>
+                                showError(err instanceof ApiError ? err.message : 'Failed to load inspection sheet'),
+                              )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Print sheet
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

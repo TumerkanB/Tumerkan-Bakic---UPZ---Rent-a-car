@@ -547,21 +547,33 @@ export async function issueInvoice(userId: number, reservationID: number) {
   });
 }
 
-export async function listConditionReports(q?: string) {
-  const where = q
-    ? `WHERE c.plate LIKE ? OR CAST(vc.reservationID AS CHAR) = ?`
-    : '';
-  const params = q ? [`%${q}%`, q] : [];
+export async function listConditionReports(q?: string, userBranchId: number | null = null) {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (userBranchId !== null) {
+    conditions.push('r.pickupBranchID = ?');
+    params.push(userBranchId);
+  }
+  if (q) {
+    conditions.push(`(c.plate LIKE ? OR CAST(vc.reservationID AS CHAR) = ? OR CONCAT(cl.name, ' ', cl.surname) LIKE ?)`);
+    params.push(`%${q}%`, q, `%${q}%`);
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT vc.conditionID, vc.reservationID, vc.stage, vc.recordedAt, vc.mileage, vc.fuelPercent,
             vc.isClean, vc.existingDamage, vc.notes, c.plate, b.brandName, mo.modelName,
+            CONCAT(cl.name, ' ', cl.surname) AS clientName, pb.branchName AS pickupBranch,
             u.username AS recordedBy,
             (SELECT COUNT(*) FROM conditionphoto cp WHERE cp.conditionID = vc.conditionID) AS photoCount
      FROM vehiclecondition vc
      JOIN reservation r ON r.reservationID = vc.reservationID
+     JOIN \`client\` cl ON cl.clientID = r.clientID
      JOIN car c ON c.carID = r.carID
      JOIN model mo ON mo.modelID = c.modelID
      JOIN brand b ON b.brandID = mo.brandID
+     JOIN branch pb ON pb.branchID = r.pickupBranchID
      LEFT JOIN \`user\` u ON u.userID = vc.recordedByUserID
      ${where}
      ORDER BY vc.recordedAt DESC
@@ -569,4 +581,58 @@ export async function listConditionReports(q?: string) {
     params,
   );
   return rows;
+}
+
+export async function getConditionReportDetail(
+  conditionID: number,
+  userBranchId: number | null = null,
+) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT vc.conditionID, vc.reservationID, vc.stage, vc.recordedAt, vc.mileage, vc.fuelPercent,
+            vc.isClean, vc.existingDamage, vc.notes,
+            u.username AS recordedBy,
+            r.startDate, r.endDate, r.returnedAt, r.status AS reservationStatus,
+            r.pickupBranchID,
+            cl.clientID, CONCAT(cl.name, ' ', cl.surname) AS clientName, cl.email AS clientEmail, cl.phone AS clientPhone,
+            c.carID, c.plate, c.color, c.fuelType, c.transmission,
+            mo.modelName, b.brandName, cc.categoryName,
+            pb.branchName AS pickupBranch,
+            COALESCE(dl.locationName, pb.branchName) AS dropoffPlace
+     FROM vehiclecondition vc
+     JOIN reservation r ON r.reservationID = vc.reservationID
+     JOIN \`client\` cl ON cl.clientID = r.clientID
+     JOIN car c ON c.carID = r.carID
+     JOIN model mo ON mo.modelID = c.modelID
+     JOIN brand b ON b.brandID = mo.brandID
+     JOIN carcategory cc ON cc.categoryID = c.categoryID
+     JOIN branch pb ON pb.branchID = r.pickupBranchID
+     LEFT JOIN dropofflocation dl ON dl.locationID = r.dropoffLocationID
+     LEFT JOIN \`user\` u ON u.userID = vc.recordedByUserID
+     WHERE vc.conditionID = ?
+     LIMIT 1`,
+    [conditionID],
+  );
+  const report = rows[0];
+  if (!report || (userBranchId !== null && Number(report.pickupBranchID) !== userBranchId)) {
+    throw new NotFoundError(`Condition report #${conditionID} not found`);
+  }
+
+  const [photos] = await pool.query<RowDataPacket[]>(
+    `SELECT photoID, conditionID, fileReference, caption
+     FROM conditionphoto
+     WHERE conditionID = ?
+     ORDER BY photoID ASC`,
+    [conditionID],
+  );
+
+  const [compareRows] = await pool.query<RowDataPacket[]>(
+    `SELECT * FROM view_conditioncompare WHERE reservationID = ? LIMIT 1`,
+    [report.reservationID],
+  );
+
+  return {
+    report,
+    photos,
+    comparison: compareRows[0] ?? null,
+  };
 }

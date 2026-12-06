@@ -35,6 +35,7 @@ import {
   createReservation,
   declineReservation,
   getAvailableCarsForBooking,
+  getConditionReportDetail,
   getReservationWorkspace,
   issueInvoice,
   listConditionReports,
@@ -78,8 +79,18 @@ reservationsRouter.get(
 
 reservationsRouter.get('/conditions', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : undefined;
-  const data = await listConditionReports(q);
+  const data = await listConditionReports(q, req.user!.branchID);
   res.json({ data });
+});
+
+reservationsRouter.get('/conditions/:conditionID', async (req, res) => {
+  const conditionID = Number(req.params.conditionID);
+  if (!Number.isInteger(conditionID) || conditionID <= 0) {
+    res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Invalid condition report ID' } });
+    return;
+  }
+  const detail = await getConditionReportDetail(conditionID, req.user!.branchID);
+  res.json(detail);
 });
 
 reservationsRouter.post('/', validate({ body: createReservationSchema }), async (req, res) => {
