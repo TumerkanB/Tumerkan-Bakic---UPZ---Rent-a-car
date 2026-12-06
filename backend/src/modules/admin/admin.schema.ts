@@ -83,3 +83,11 @@ export const auditListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().optional(),
 });
+
+export const emailLogQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  eventType: z.string().trim().optional(),
+  deliveryStatus: z.enum(['sent', 'logged', 'skipped_opt_out', 'failed']).optional(),
+  q: z.string().trim().optional(),
+});

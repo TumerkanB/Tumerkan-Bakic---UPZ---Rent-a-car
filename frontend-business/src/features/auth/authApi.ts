@@ -44,3 +44,26 @@ export function updateStaffProfileRequest(email: string): Promise<LoginResponse>
     body: { email },
   });
 }
+
+export function requestStaffPasswordReset(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+  });
+}
+
+export function validateStaffResetToken(token: string): Promise<{ valid: boolean; reason?: string }> {
+  return apiRequest<{ valid: boolean; reason?: string }>('/auth/reset-password/validate', {
+    query: { token },
+  });
+}
+
+export function resetStaffPassword(
+  token: string,
+  newPassword: string,
+): Promise<{ ok: true; message: string }> {
+  return apiRequest<{ ok: true; message: string }>('/auth/reset-password', {
+    method: 'POST',
+    body: { token, newPassword },
+  });
+}

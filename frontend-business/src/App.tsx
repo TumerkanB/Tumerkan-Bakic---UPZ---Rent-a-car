@@ -5,9 +5,11 @@ import { ToastProvider } from './components/ui/ToastContext';
 import { ROUTES } from './config/constants';
 import { AuthProvider } from './features/auth/AuthContext';
 import { ChangePasswordPage } from './features/auth/ChangePasswordPage';
+import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { NotFoundPage } from './features/auth/NotFoundPage';
 import { PermissionRoute, ProtectedRoute } from './features/auth/ProtectedRoute';
+import { ResetPasswordPage } from './features/auth/ResetPasswordPage';
 
 const ProfilePage = lazy(() => import('./features/auth/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
@@ -57,6 +59,8 @@ export function App() {
           <Suspense fallback={<PageLoader />}>
             <Routes>
               <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+              <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
+              <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
 
               <Route element={<ProtectedRoute />}>
                 <Route path={ROUTES.CHANGE_PASSWORD} element={<ChangePasswordPage />} />

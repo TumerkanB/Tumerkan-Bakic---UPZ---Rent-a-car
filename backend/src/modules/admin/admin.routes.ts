@@ -6,6 +6,7 @@ import {
   currencyCodeParamSchema,
   currencyCreateSchema,
   currencyUpdateSchema,
+  emailLogQuerySchema,
   idParamSchema,
   resetPasswordSchema,
   roleIdParamSchema,
@@ -38,6 +39,7 @@ import {
   updateTaxRule,
   updateUser,
 } from './admin.service.js';
+import { listEmailLogs } from '../notifications/email.service.js';
 
 export const adminRouter = Router();
 adminRouter.use(authenticate, requireAdmin());
@@ -149,6 +151,19 @@ adminRouter.put(
     res.json({ ok: true });
   },
 );
+
+// Transactional Email Outbox Logs
+adminRouter.get('/email-logs', validate({ query: emailLogQuerySchema }), async (req, res) => {
+  const q = req.query as unknown as {
+    page: number;
+    pageSize: number;
+    eventType?: string;
+    deliveryStatus?: string;
+    q?: string;
+  };
+  const result = await listEmailLogs(q);
+  res.json(result);
+});
 
 // Audit Logs Router (VIEW_REPORTS)
 export const auditRouter = Router();

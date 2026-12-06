@@ -3,8 +3,10 @@ import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { env } from '../../config/env.js';
 import { pool, withDbSession, withTransaction } from '../../db/pool.js';
+import { ensureAuthNotificationSchema } from '../../db/schemaUpdates.js';
 import { ConflictError, NotFoundError, UnauthorizedError, BadRequestError } from '../../errors/AppError.js';
 import type { AuthClient } from '../../middleware/auth.js';
+import { notifyReservationCreated } from '../notifications/email.service.js';
 import type {
   ClientBookingQuoteInput,
   CreateClientReservationInput,
@@ -22,6 +24,7 @@ interface ClientProfileRow extends RowDataPacket {
   phone: string | null;
   username: string;
   dateOfBirth: string | null;
+  bookingEmails: number;
   lastLoginAt: Date | null;
   createdAt: Date;
   addressID: number | null;
@@ -59,9 +62,11 @@ function signClientToken(client: AuthClient): string {
 }
 
 export async function getClientAccountOverview(clientID: number) {
+  await ensureAuthNotificationSchema();
   const [profileRows] = await pool.query<ClientProfileRow[]>(
     `SELECT cl.clientID, cl.name, cl.surname, cl.email, cl.phone, cl.username,
             DATE_FORMAT(cl.dateOfBirth, '%Y-%m-%d') AS dateOfBirth,
+            COALESCE(cl.bookingEmails, 1) AS bookingEmails,
             cl.lastLoginAt, cl.createdAt, cl.addressID,
             a.street, a.number, a.apt, a.zip,
             ci.cityID, ci.cityName, co.countryID, co.countryName
@@ -74,10 +79,14 @@ export async function getClientAccountOverview(clientID: number) {
     [clientID],
   );
 
-  const profile = profileRows[0];
-  if (!profile) {
+  const rawProfile = profileRows[0];
+  if (!rawProfile) {
     throw new NotFoundError('Client account not found');
   }
+  const profile = {
+    ...rawProfile,
+    bookingEmails: Number(rawProfile.bookingEmails) !== 0,
+  };
 
   const [summaryRows] = await pool.query<SummaryRow[]>(
     `SELECT COALESCE(vs.totalRentals, 0) AS totalRentals,
@@ -274,6 +283,21 @@ export async function changeClientPassword(
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
   await pool.query(`UPDATE \`client\` SET password = ? WHERE clientID = ?`, [passwordHash, clientID]);
+}
+
+export async function updateClientPreferences(
+  clientID: number,
+  bookingEmails: boolean,
+): Promise<{ bookingEmails: boolean }> {
+  await ensureAuthNotificationSchema();
+  const [res] = await pool.query<ResultSetHeader>(
+    `UPDATE \`client\` SET bookingEmails = ? WHERE clientID = ?`,
+    [bookingEmails ? 1 : 0, clientID],
+  );
+  if (res.affectedRows === 0) {
+    throw new NotFoundError('Client account not found');
+  }
+  return { bookingEmails };
 }
 
 export async function updateClientContact(
@@ -732,7 +756,7 @@ export async function getClientBookingQuote(
 }
 
 export async function createClientReservation(clientID: number, input: CreateClientReservationInput) {
-  return withDbSession(null, async (conn) => {
+  const created = await withDbSession(null, async (conn) => {
     // Pre-validate dates, car, drop-off location, availability, extras, and promo code BEFORE
     // sp_create_reservation commits the new reservation row, so invalid requests never leave orphans.
     const { quote, carBranchID, startSql, endSql, mergedExtras } = await computeClientBookingQuote(
@@ -775,6 +799,9 @@ export async function createClientReservation(clientID: number, input: CreateCli
       extrasTotal: quote.extrasTotal,
     };
   });
+
+  await notifyReservationCreated(created.reservationID);
+  return created;
 }
 
 export async function cancelClientReservation(

@@ -74,3 +74,26 @@ export function clientRegisterRequest(payload: ClientRegisterPayload): Promise<C
 export function fetchCurrentClient(): Promise<{ client: ClientProfile }> {
   return apiRequest<{ client: ClientProfile }>('/client/auth/me');
 }
+
+export function requestClientPasswordReset(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/client/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+  });
+}
+
+export function validateClientResetToken(token: string): Promise<{ valid: boolean; reason?: string }> {
+  return apiRequest<{ valid: boolean; reason?: string }>('/client/auth/reset-password/validate', {
+    query: { token },
+  });
+}
+
+export function resetClientPassword(
+  token: string,
+  newPassword: string,
+): Promise<{ ok: true; message: string }> {
+  return apiRequest<{ ok: true; message: string }>('/client/auth/reset-password', {
+    method: 'POST',
+    body: { token, newPassword },
+  });
+}

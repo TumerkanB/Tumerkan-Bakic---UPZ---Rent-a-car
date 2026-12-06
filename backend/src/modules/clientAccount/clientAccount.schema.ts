@@ -15,6 +15,10 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
 });
 
+export const updateClientPreferencesSchema = z.object({
+  bookingEmails: z.boolean(),
+});
+
 export const updateProfileSchema = z.object({
   email: z
     .string()
@@ -114,6 +118,7 @@ export const submitClientVerificationSchema = z
 
 export type UpdateUsernameInput = z.infer<typeof updateUsernameSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type UpdateClientPreferencesInput = z.infer<typeof updateClientPreferencesSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type BookingExtraItemInput = z.infer<typeof bookingExtraItemSchema>;
 export type ClientBookingQuoteInput = z.infer<typeof clientBookingQuoteSchema>;

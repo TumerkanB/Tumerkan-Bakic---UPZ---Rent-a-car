@@ -1,16 +1,29 @@
 import { Router } from 'express';
 import { authenticateClient } from '../../middleware/auth.js';
+import { createPasswordResetLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  requestPasswordReset,
+  resetPasswordWithToken,
+  validatePasswordResetToken,
+} from '../auth/passwordReset.service.js';
 import {
   checkAvailabilityQuerySchema,
   clientLoginSchema,
   clientRegisterSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  resetPasswordTokenQuerySchema,
   type ClientLoginInput,
   type ClientRegisterInput,
+  type ForgotPasswordInput,
+  type ResetPasswordInput,
 } from './clientAuth.schema.js';
 import { checkClientAvailability, loginClient, registerClient } from './clientAuth.service.js';
 
 export const clientAuthRouter = Router();
+
+const clientPasswordResetLimiter = createPasswordResetLimiter();
 
 clientAuthRouter.get(
   '/check-availability',
@@ -33,6 +46,38 @@ clientAuthRouter.post('/register', validate({ body: clientRegisterSchema }), asy
   const result = await registerClient(input);
   res.status(201).json(result);
 });
+
+clientAuthRouter.post(
+  '/forgot-password',
+  clientPasswordResetLimiter,
+  validate({ body: forgotPasswordSchema }),
+  async (req, res) => {
+    const { email } = req.body as ForgotPasswordInput;
+    const result = await requestPasswordReset('client', email);
+    res.json(result);
+  },
+);
+
+clientAuthRouter.get(
+  '/reset-password/validate',
+  validate({ query: resetPasswordTokenQuerySchema }),
+  async (req, res) => {
+    const { token } = req.query as { token: string };
+    const result = await validatePasswordResetToken('client', token);
+    res.json(result);
+  },
+);
+
+clientAuthRouter.post(
+  '/reset-password',
+  clientPasswordResetLimiter,
+  validate({ body: resetPasswordSchema }),
+  async (req, res) => {
+    const { token, newPassword } = req.body as ResetPasswordInput;
+    const result = await resetPasswordWithToken('client', token, newPassword);
+    res.json(result);
+  },
+);
 
 clientAuthRouter.get('/me', authenticateClient, (req, res) => {
   res.json({ client: req.client });

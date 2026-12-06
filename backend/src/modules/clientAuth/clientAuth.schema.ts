@@ -1,4 +1,11 @@
 import { z } from 'zod';
+export {
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  resetPasswordTokenQuerySchema,
+  type ForgotPasswordInput,
+  type ResetPasswordInput,
+} from '../auth/auth.schema.js';
 
 export const clientLoginSchema = z.object({
   username: z.string().trim().min(1, 'Username is required'),

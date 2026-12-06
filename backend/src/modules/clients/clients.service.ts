@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool, withDbSession, withTransaction } from '../../db/pool.js';
 import { NotFoundError } from '../../errors/AppError.js';
+import { notifyVerificationDecision } from '../notifications/email.service.js';
 import type { ClientBodyInput, ListClientsQuery, VerificationBodyInput } from './clients.schema.js';
 
 interface CountRow extends RowDataPacket {
@@ -376,6 +377,7 @@ export async function approveVerification(userId: number, verificationID: number
     );
     if (res.affectedRows === 0) throw new NotFoundError('Document not found');
   });
+  await notifyVerificationDecision(verificationID, 'Approved');
 }
 
 export async function rejectVerification(userId: number, verificationID: number, reason: string) {
@@ -386,4 +388,5 @@ export async function rejectVerification(userId: number, verificationID: number,
     );
     if (res.affectedRows === 0) throw new NotFoundError('Document not found');
   });
+  await notifyVerificationDecision(verificationID, 'Rejected', reason);
 }

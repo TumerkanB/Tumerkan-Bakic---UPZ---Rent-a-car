@@ -9,6 +9,7 @@ export interface AccountProfile {
   phone: string | null;
   username: string;
   dateOfBirth: string | null;
+  bookingEmails?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   addressID: number | null;
@@ -185,6 +186,13 @@ export function changeClientPassword(currentPassword: string, newPassword: strin
   return apiRequest<{ message: string }>('/client/account/password', {
     method: 'PATCH',
     body: { currentPassword, newPassword },
+  });
+}
+
+export function updateClientPreferences(bookingEmails: boolean): Promise<{ bookingEmails: boolean }> {
+  return apiRequest<{ bookingEmails: boolean }>('/client/account/preferences', {
+    method: 'PATCH',
+    body: { bookingEmails },
   });
 }
 

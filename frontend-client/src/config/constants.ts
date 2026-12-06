@@ -3,6 +3,8 @@ export const ROUTES = Object.freeze({
   RESULTS: '/results',
   LOGIN: '/login',
   REGISTER: '/register',
+  FORGOT_PASSWORD: '/forgot-password',
+  RESET_PASSWORD: '/reset-password',
   ACCOUNT: '/account',
 });
 

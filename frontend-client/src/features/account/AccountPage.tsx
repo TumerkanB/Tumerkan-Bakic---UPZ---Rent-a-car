@@ -15,6 +15,7 @@ import {
   changeClientPassword,
   fetchAccountOverview,
   fetchClientInvoiceDetail,
+  updateClientPreferences,
   updateClientProfile,
   updateClientUsername,
   type AccountInvoiceDetailResponse,
@@ -120,6 +121,8 @@ export function AccountPage() {
   // Settings preferences state
   const [prefs, setPrefs] = useState<ClientPreferences>(() => loadPreferences());
   const [prefsSaved, setPrefsSaved] = useState(false);
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
 
   // Security: password form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -148,6 +151,9 @@ export function AccountPage() {
         setApt(p.apt ?? '');
         setZip(p.zip ?? '');
         setNewUsername(p.username);
+        if (typeof p.bookingEmails === 'boolean') {
+          setPrefs((prev) => ({ ...prev, bookingEmails: p.bookingEmails! }));
+        }
       })
       .catch((err) => {
         setLoadError(err instanceof ApiError ? err.message : 'Unable to load account details');
@@ -290,11 +296,24 @@ export function AccountPage() {
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
-  function handleSavePreferences(e: FormEvent) {
+  async function handleSavePreferences(e: FormEvent) {
     e.preventDefault();
-    localStorage.setItem(STORAGE_KEYS.CLIENT_PREFS, JSON.stringify(prefs));
-    setPrefsSaved(true);
-    setTimeout(() => setPrefsSaved(false), 2500);
+    setPrefsError(null);
+    setPrefsSaved(false);
+    setPrefsSaving(true);
+    try {
+      const updated = await updateClientPreferences(prefs.bookingEmails);
+      localStorage.setItem(STORAGE_KEYS.CLIENT_PREFS, JSON.stringify({ ...prefs, bookingEmails: updated.bookingEmails }));
+      setData((prev) =>
+        prev ? { ...prev, profile: { ...prev.profile, bookingEmails: updated.bookingEmails } } : prev,
+      );
+      setPrefsSaved(true);
+      setTimeout(() => setPrefsSaved(false), 2500);
+    } catch (err) {
+      setPrefsError(err instanceof ApiError ? err.message : 'Unable to save preferences');
+    } finally {
+      setPrefsSaving(false);
+    }
   }
 
   async function handleViewInvoice(invoiceID: number) {
@@ -1149,6 +1168,12 @@ export function AccountPage() {
               >
                 <h2 className="text-sm font-semibold text-slate-900">Preferences</h2>
 
+                {prefsError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                    {prefsError}
+                  </div>
+                )}
+
                 {prefsSaved && (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
                     Settings saved.
@@ -1195,9 +1220,10 @@ export function AccountPage() {
 
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                  disabled={prefsSaving}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Save preferences
+                  {prefsSaving ? 'Saving...' : 'Save preferences'}
                 </button>
               </form>
 

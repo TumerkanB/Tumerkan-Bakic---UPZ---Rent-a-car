@@ -26,6 +26,16 @@ const envSchema = z.object({
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   R2_BUCKET: z.string().optional(),
   R2_PUBLIC_URL: z.string().optional(),
+
+  CLIENT_PORTAL_URL: z.string().min(1).default('http://localhost:5173'),
+  BUSINESS_PORTAL_URL: z.string().min(1).default('http://localhost:5174'),
+
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z.enum(['true', 'false']).optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().min(1).default('RentACar <no-reply@rentacar.local>'),
 }).superRefine((val, ctx) => {
   if (val.STORAGE_DRIVER === 'r2') {
     const required: (keyof typeof val)[] = [
@@ -95,5 +105,17 @@ export const env = Object.freeze({
         .replace(/\/+$/, '')
         .replace(/^(?!https?:\/\/)(.+)$/i, 'https://$1'),
     }),
+  }),
+  portals: Object.freeze({
+    clientUrl: data.CLIENT_PORTAL_URL.replace(/\/+$/, ''),
+    businessUrl: data.BUSINESS_PORTAL_URL.replace(/\/+$/, ''),
+  }),
+  smtp: Object.freeze({
+    host: data.SMTP_HOST?.trim() ?? '',
+    port: data.SMTP_PORT,
+    secure: data.SMTP_SECURE ? data.SMTP_SECURE === 'true' : data.SMTP_PORT === 465,
+    user: data.SMTP_USER?.trim() ?? '',
+    pass: data.SMTP_PASS ?? '',
+    from: data.SMTP_FROM.trim(),
   }),
 });

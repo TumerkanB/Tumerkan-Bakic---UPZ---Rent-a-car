@@ -71,6 +71,22 @@ export interface CategoryPriceAuditRow {
   changedByUsername: string | null;
 }
 
+export interface EmailLogRow {
+  emailLogID: number;
+  recipientEmail: string;
+  recipientType: 'client' | 'staff';
+  recipientID: number | null;
+  eventType: string;
+  subject: string;
+  previewText: string;
+  deliveryStatus: 'sent' | 'logged' | 'skipped_opt_out' | 'failed';
+  providerMessageId: string | null;
+  errorMessage: string | null;
+  relatedEntityType: string | null;
+  relatedEntityID: number | null;
+  createdAt: string;
+}
+
 export const adminApi = {
   listSettings: () => apiRequest<{ data: SettingRow[] }>('/admin/settings'),
   updateSetting: (key: string, body: { settingValue: number; description?: string | null }) =>
@@ -135,5 +151,19 @@ export const adminApi = {
       data: CategoryPriceAuditRow[];
       pagination: { page: number; pageSize: number; total: number };
     }>(`/audit-logs/category-prices?${sp.toString()}`);
+  },
+  listEmailLogs: (params: {
+    page: number;
+    pageSize: number;
+    deliveryStatus?: string;
+    q?: string;
+  }) => {
+    const sp = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
+    if (params.deliveryStatus) sp.set('deliveryStatus', params.deliveryStatus);
+    if (params.q) sp.set('q', params.q);
+    return apiRequest<{
+      data: EmailLogRow[];
+      pagination: { page: number; pageSize: number; total: number };
+    }>(`/admin/email-logs?${sp.toString()}`);
   },
 };

@@ -12,6 +12,7 @@ import {
   payClientReservationSchema,
   requestDateChangeSchema,
   submitClientVerificationSchema,
+  updateClientPreferencesSchema,
   updateProfileSchema,
   updateUsernameSchema,
   type CancelClientReservationInput,
@@ -21,6 +22,7 @@ import {
   type PayClientReservationInput,
   type RequestDateChangeInput,
   type SubmitClientVerificationInput,
+  type UpdateClientPreferencesInput,
   type UpdateProfileInput,
   type UpdateUsernameInput,
 } from './clientAccount.schema.js';
@@ -36,6 +38,7 @@ import {
   requestClientDateChange,
   submitClientVerification,
   updateClientContact,
+  updateClientPreferences,
   updateClientUsername,
 } from './clientAccount.service.js';
 
@@ -76,6 +79,16 @@ clientAccountRouter.patch('/password', validate({ body: changePasswordSchema }),
   await changeClientPassword(req.client!.clientID, currentPassword, newPassword);
   res.json({ message: 'Password updated successfully' });
 });
+
+clientAccountRouter.patch(
+  '/preferences',
+  validate({ body: updateClientPreferencesSchema }),
+  async (req, res) => {
+    const { bookingEmails } = req.body as UpdateClientPreferencesInput;
+    const result = await updateClientPreferences(req.client!.clientID, bookingEmails);
+    res.json(result);
+  },
+);
 
 clientAccountRouter.post(
   '/reservations/quote',

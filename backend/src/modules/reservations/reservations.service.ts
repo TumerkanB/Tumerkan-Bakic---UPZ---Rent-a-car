@@ -1,6 +1,11 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool, withDbSession, withTransaction } from '../../db/pool.js';
 import { BadRequestError, NotFoundError } from '../../errors/AppError.js';
+import {
+  notifyDateChangeDecision,
+  notifyReservationConfirmed,
+  notifyReservationDeclined,
+} from '../notifications/email.service.js';
 import type {
   CreateReservationInput,
   ListReservationsQuery,
@@ -273,7 +278,7 @@ export async function updateReservationDates(
 }
 
 export async function approveDateChange(adminUserId: number, reservationID: number, note?: string) {
-  return withTransaction(adminUserId, async (conn) => {
+  const result = await withTransaction(adminUserId, async (conn) => {
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT reservationID, status, requestedStartDate, requestedEndDate, dateChangeStatus
        FROM reservation
@@ -302,10 +307,14 @@ export async function approveDateChange(adminUserId: number, reservationID: numb
     );
     return { ok: true, reservationID };
   });
+
+  await notifyDateChangeDecision(reservationID, 'Approved', note?.trim() || null);
+  return result;
 }
 
 export async function rejectDateChange(adminUserId: number, reservationID: number, note?: string) {
-  return withTransaction(adminUserId, async (conn) => {
+  const storedNote = note?.trim() || 'Declined by administrator';
+  const result = await withTransaction(adminUserId, async (conn) => {
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT reservationID, dateChangeStatus FROM reservation WHERE reservationID = ? FOR UPDATE`,
       [reservationID],
@@ -322,14 +331,17 @@ export async function rejectDateChange(adminUserId: number, reservationID: numbe
        SET dateChangeStatus = 'Rejected',
            dateChangeNote = ?
        WHERE reservationID = ?`,
-      [note?.trim() || 'Declined by administrator', reservationID],
+      [storedNote, reservationID],
     );
     return { ok: true, reservationID };
   });
+
+  await notifyDateChangeDecision(reservationID, 'Rejected', storedNote);
+  return result;
 }
 
 export async function confirmReservation(adminUserId: number, reservationID: number) {
-  return withTransaction(adminUserId, async (conn) => {
+  const result = await withTransaction(adminUserId, async (conn) => {
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT reservationID, status, confirmedAt FROM reservation WHERE reservationID = ? FOR UPDATE`,
       [reservationID],
@@ -362,6 +374,9 @@ export async function confirmReservation(adminUserId: number, reservationID: num
       confirmedBy: (updated[0]?.confirmedBy as string | null) ?? null,
     };
   });
+
+  await notifyReservationConfirmed(reservationID);
+  return result;
 }
 
 export async function startRental(userId: number, reservationID: number) {
@@ -403,7 +418,7 @@ export async function cancelReservation(userId: number, reservationID: number, r
 }
 
 export async function declineReservation(adminUserId: number, reservationID: number, reason: string) {
-  return withTransaction(adminUserId, async (conn) => {
+  const result = await withTransaction(adminUserId, async (conn) => {
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT reservationID, status, confirmedAt FROM reservation WHERE reservationID = ? FOR UPDATE`,
       [reservationID],
@@ -435,6 +450,9 @@ export async function declineReservation(adminUserId: number, reservationID: num
       reason: storedReason,
     };
   });
+
+  await notifyReservationDeclined(reservationID, result.reason);
+  return result;
 }
 
 export async function applyPromo(userId: number, reservationID: number, code: string) {

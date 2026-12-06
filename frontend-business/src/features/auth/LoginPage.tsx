@@ -1,6 +1,6 @@
 import { Car, Lock, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { env } from '../../config/env';
 import { ApiError } from '../../lib/apiClient';
@@ -73,9 +73,17 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">
-              Password
-            </label>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label htmlFor="password" className="block text-sm font-medium text-slate-700">
+                Password
+              </label>
+              <Link
+                to={ROUTES.FORGOT_PASSWORD}
+                className="text-xs font-medium text-blue-600 hover:text-blue-700"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <div className="relative">
               <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
               <input
