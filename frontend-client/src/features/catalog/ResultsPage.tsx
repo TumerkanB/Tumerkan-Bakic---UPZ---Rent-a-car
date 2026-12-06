@@ -1,4 +1,4 @@
-import { AlertTriangle, Car, Clock, Fuel, Globe, MapPin, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, Car, ChevronLeft, ChevronRight, Clock, Fuel, Globe, MapPin, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES } from '../../config/constants';
@@ -87,16 +87,47 @@ function CarCardImage({ car }: { car: PublicCarItem }) {
   );
 }
 
+function buildPageItems(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const pages = new Set<number>([1, total]);
+  for (let p = Math.max(2, current - 1); p <= Math.min(total - 1, current + 1); p++) {
+    pages.add(p);
+  }
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const result: Array<number | 'ellipsis'> = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const val = sorted[i]!;
+    const prev = sorted[i - 1];
+    if (prev !== undefined) {
+      if (val - prev === 2) {
+        result.push(prev + 1);
+      } else if (val - prev > 2) {
+        result.push('ellipsis');
+      }
+    }
+    result.push(val);
+  }
+  return result;
+}
+
 export function ResultsPage() {
   const { client } = useClientAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const startDateParam = searchParams.get('startDate');
   const endDateParam = searchParams.get('endDate');
+  const page = Math.max(1, Number.parseInt(searchParams.get('page') ?? '1', 10) || 1);
+  const pageSize = (() => {
+    const parsed = Number.parseInt(searchParams.get('pageSize') ?? '12', 10);
+    return parsed === 12 || parsed === 24 || parsed === 48 ? parsed : 12;
+  })();
 
   const [locations, setLocations] = useState<PublicLocationsResponse | null>(null);
   const [filterOptions, setFilterOptions] = useState<PublicFilterOptions | null>(null);
   const [cars, setCars] = useState<PublicCarItem[]>([]);
   const [totalResults, setTotalResults] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -205,6 +236,8 @@ export function ResultsPage() {
     setError(null);
 
     fetchPublicCars({
+      page,
+      pageSize,
       pickupCountryID: searchParams.get('pickupCountryID') ? Number(searchParams.get('pickupCountryID')) : undefined,
       pickupCityID: searchParams.get('pickupCityID') ? Number(searchParams.get('pickupCityID')) : undefined,
       dropoffCountryID: searchParams.get('dropoffCountryID') ? Number(searchParams.get('dropoffCountryID')) : undefined,
@@ -227,9 +260,19 @@ export function ResultsPage() {
       search: search || undefined,
     })
       .then((res) => {
-        if (active) {
-          setCars(res.items);
-          setTotalResults(res.pagination.total);
+        if (!active) return;
+        const resolvedTotalPages = Math.max(1, res.pagination.totalPages);
+        setCars(res.items);
+        setTotalResults(res.pagination.total);
+        setTotalPages(resolvedTotalPages);
+        if (page > resolvedTotalPages) {
+          const next = new URLSearchParams(searchParams);
+          if (resolvedTotalPages <= 1) {
+            next.delete('page');
+          } else {
+            next.set('page', String(resolvedTotalPages));
+          }
+          setSearchParams(next, { replace: true });
         }
       })
       .catch((err) => {
@@ -244,6 +287,8 @@ export function ResultsPage() {
     };
   }, [
     searchParams,
+    page,
+    pageSize,
     startDateParam,
     endDateParam,
     categoryID,
@@ -262,6 +307,44 @@ export function ResultsPage() {
 
   if (!startDateParam || !endDateParam) {
     return <Navigate to={ROUTES.HOME} replace />;
+  }
+
+  function resetToFirstPage() {
+    if (!searchParams.has('page')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('page');
+    setSearchParams(next, { replace: true });
+  }
+
+  function withPageReset<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      setter(value);
+      resetToFirstPage();
+    };
+  }
+
+  function handlePageChange(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === page) return;
+    const next = new URLSearchParams(searchParams);
+    if (clamped <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(clamped));
+    }
+    setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handlePageSizeChange(nextSize: number) {
+    const next = new URLSearchParams(searchParams);
+    next.delete('page');
+    if (nextSize === 12) {
+      next.delete('pageSize');
+    } else {
+      next.set('pageSize', String(nextSize));
+    }
+    setSearchParams(next, { replace: true });
   }
 
   function handleSearchUpdate(e: FormEvent) {
@@ -293,6 +376,7 @@ export function ResultsPage() {
     next.set('endDate', endDate);
     next.set('flexDays', flexDays);
     if (crossBorder) next.set('crossBorder', 'true');
+    if (pageSize !== 12) next.set('pageSize', String(pageSize));
 
     setSearchParams(next);
   }
@@ -310,6 +394,7 @@ export function ResultsPage() {
     setMaxDailyRate('');
     setMaxMileage('');
     setSortBy('price_asc');
+    resetToFirstPage();
   }
 
   const hasAnyVehicleFilter = Boolean(
@@ -489,7 +574,7 @@ export function ResultsPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => withPageReset(setSearch)(e.target.value)}
                 placeholder="Search brand or model..."
                 className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-blue-600 focus:outline-none"
               />
@@ -497,7 +582,7 @@ export function ResultsPage() {
 
             <select
               value={categoryID}
-              onChange={(e) => setCategoryID(e.target.value)}
+              onChange={(e) => withPageReset(setCategoryID)(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
             >
               <option value="">All categories</option>
@@ -510,7 +595,7 @@ export function ResultsPage() {
 
             <select
               value={fuelType}
-              onChange={(e) => setFuelType(e.target.value)}
+              onChange={(e) => withPageReset(setFuelType)(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
             >
               <option value="">All fuel types</option>
@@ -523,7 +608,7 @@ export function ResultsPage() {
 
             <select
               value={transmission}
-              onChange={(e) => setTransmission(e.target.value)}
+              onChange={(e) => withPageReset(setTransmission)(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
             >
               <option value="">All transmissions</option>
@@ -572,7 +657,7 @@ export function ResultsPage() {
               <span className="shrink-0 text-xs font-medium text-slate-500">Manufacturer:</span>
               <button
                 type="button"
-                onClick={() => setManufacturerID('')}
+                onClick={() => withPageReset(setManufacturerID)('')}
                 className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                   manufacturerID === ''
                     ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -588,7 +673,7 @@ export function ResultsPage() {
                     key={m.manufacturerID}
                     type="button"
                     onClick={() =>
-                      setManufacturerID(selected ? '' : String(m.manufacturerID))
+                      withPageReset(setManufacturerID)(selected ? '' : String(m.manufacturerID))
                     }
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                       selected
@@ -617,7 +702,7 @@ export function ResultsPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-600">Brand</label>
                 <select
                   value={brandID}
-                  onChange={(e) => setBrandID(e.target.value)}
+                  onChange={(e) => withPageReset(setBrandID)(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 >
                   <option value="">All brands</option>
@@ -633,7 +718,7 @@ export function ResultsPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-600">Pick-up branch</label>
                 <select
                   value={branchID}
-                  onChange={(e) => setBranchID(e.target.value)}
+                  onChange={(e) => withPageReset(setBranchID)(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 >
                   <option value="">All branches</option>
@@ -649,7 +734,7 @@ export function ResultsPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-600">Color</label>
                 <select
                   value={color}
-                  onChange={(e) => setColor(e.target.value)}
+                  onChange={(e) => withPageReset(setColor)(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 >
                   <option value="">Any color</option>
@@ -665,7 +750,7 @@ export function ResultsPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-600">Sort by</label>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  onChange={(e) => withPageReset(setSortBy)(e.target.value as SortOption)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 >
                   <option value="price_asc">Price: low to high</option>
@@ -682,7 +767,7 @@ export function ResultsPage() {
                   min={0}
                   step="1"
                   value={minDailyRate}
-                  onChange={(e) => setMinDailyRate(e.target.value)}
+                  onChange={(e) => withPageReset(setMinDailyRate)(e.target.value)}
                   placeholder="0"
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 />
@@ -695,7 +780,7 @@ export function ResultsPage() {
                   min={0}
                   step="1"
                   value={maxDailyRate}
-                  onChange={(e) => setMaxDailyRate(e.target.value)}
+                  onChange={(e) => withPageReset(setMaxDailyRate)(e.target.value)}
                   placeholder="Any"
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 />
@@ -708,7 +793,7 @@ export function ResultsPage() {
                   min={0}
                   step="5000"
                   value={maxMileage}
-                  onChange={(e) => setMaxMileage(e.target.value)}
+                  onChange={(e) => withPageReset(setMaxMileage)(e.target.value)}
                   placeholder="Any"
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
                 />
@@ -718,16 +803,35 @@ export function ResultsPage() {
         </div>
 
         {/* Status / Count line */}
-        <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            {loading ? 'Searching...' : `${totalResults} vehicle${totalResults === 1 ? '' : 's'} available`}
+            {loading
+              ? 'Searching...'
+              : totalResults === 0
+                ? '0 vehicles available'
+                : `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, totalResults)} of ${totalResults} vehicle${totalResults === 1 ? '' : 's'}`}
           </span>
-          {searchParams.get('crossBorder') === 'true' && (
-            <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
-              <Globe className="h-3 w-3" />
-              Cross-border travel selected
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {searchParams.get('crossBorder') === 'true' && (
+              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                <Globe className="h-3 w-3" />
+                Cross-border travel selected
+              </span>
+            )}
+            <label className="inline-flex items-center gap-1.5">
+              <span>Per page:</span>
+              <select
+                aria-label="Vehicles per page"
+                value={pageSize}
+                onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              >
+                <option value={12}>12</option>
+                <option value={24}>24</option>
+                <option value={48}>48</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         {client && licenceStatus && (
@@ -871,6 +975,65 @@ export function ResultsPage() {
               );
             })}
           </div>
+        )}
+
+        {!loading && cars.length > 0 && (
+          <nav
+            aria-label="Search results pagination"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs"
+          >
+            <span className="text-slate-600">
+              Page <strong className="font-semibold text-slate-900">{page}</strong> of{' '}
+              <strong className="font-semibold text-slate-900">{totalPages}</strong> · {totalResults}{' '}
+              vehicle{totalResults === 1 ? '' : 's'} total
+            </span>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => handlePageChange(page - 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Prev
+                </button>
+
+                {buildPageItems(page, totalPages).map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ellipsis-${idx}`} className="px-1.5 text-slate-400 select-none">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-current={item === page ? 'page' : undefined}
+                      onClick={() => handlePageChange(item)}
+                      className={`min-w-8 rounded-lg border px-2.5 py-1.5 font-medium transition ${
+                        item === page
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => handlePageChange(page + 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </nav>
         )}
       </div>
 

@@ -90,6 +90,8 @@ export interface PaginatedResponse<T> {
 export type SortOption = 'price_asc' | 'price_desc' | 'mileage_asc' | 'newest';
 
 export interface PublicCarSearchParams {
+  page?: number;
+  pageSize?: number;
   pickupCountryID?: number;
   pickupCityID?: number;
   dropoffCountryID?: number;
@@ -123,6 +125,8 @@ export function fetchPublicFilterOptions(): Promise<PublicFilterOptions> {
 export function fetchPublicCars(params: PublicCarSearchParams): Promise<PaginatedResponse<PublicCarItem>> {
   return apiRequest<PaginatedResponse<PublicCarItem>>('/public/cars', {
     query: {
+      page: params.page,
+      pageSize: params.pageSize,
       pickupCountryID: params.pickupCountryID,
       pickupCityID: params.pickupCityID,
       dropoffCountryID: params.dropoffCountryID,

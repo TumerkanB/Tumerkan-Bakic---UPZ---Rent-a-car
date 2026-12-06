@@ -29,6 +29,26 @@ test('HTTP integration: health, public catalog, not-found, and Admin RBAC guard'
   const locRes = await fetch(`${baseUrl}/public/locations`);
   assert.equal(locRes.status, 200);
 
+  const page1Res = await fetch(`${baseUrl}/public/cars?page=1&pageSize=2`);
+  assert.equal(page1Res.status, 200);
+  const page1Json = (await page1Res.json()) as {
+    items: Array<{ carID: number }>;
+    pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  };
+  assert.equal(page1Json.pagination.page, 1);
+  assert.equal(page1Json.pagination.pageSize, 2);
+  assert.ok(page1Json.items.length <= 2);
+  if (page1Json.pagination.total > 2) {
+    assert.ok(page1Json.pagination.totalPages >= 2);
+    const page2Res = await fetch(`${baseUrl}/public/cars?page=2&pageSize=2`);
+    assert.equal(page2Res.status, 200);
+    const page2Json = (await page2Res.json()) as typeof page1Json;
+    assert.equal(page2Json.pagination.page, 2);
+    assert.ok(page2Json.items.length >= 1);
+    const page1Ids = new Set(page1Json.items.map((c) => c.carID));
+    assert.equal(page2Json.items.some((c) => page1Ids.has(c.carID)), false);
+  }
+
   const carRes = await fetch(`${baseUrl}/public/cars/1`);
   assert.equal(carRes.status, 200);
   const carJson = (await carRes.json()) as { car: { carID: number }; images: unknown[] };
