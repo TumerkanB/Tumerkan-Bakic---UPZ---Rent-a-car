@@ -145,6 +145,24 @@ export async function getClientAccountOverview(clientID: number) {
      ORDER BY isBase DESC, currencyCode ASC`,
   );
 
+  const [invoices] = await pool.query<RowDataPacket[]>(
+    `SELECT i.invoiceID, i.invoiceNumber, i.invoiceType, i.reservationID,
+            i.creditsInvoiceID, i.status, i.isFinal, i.issuedAt, i.currencyCode,
+            i.customerName, i.customerEmail, i.customerAddress,
+            i.subtotal, i.discount, i.taxTotal, i.total, i.voidReason,
+            u.username AS issuedBy,
+            c.plate AS carPlate, b.brandName, mo.modelName
+     FROM invoice i
+     JOIN reservation r ON r.reservationID = i.reservationID
+     JOIN car c ON c.carID = r.carID
+     JOIN model mo ON mo.modelID = c.modelID
+     JOIN brand b ON b.brandID = mo.brandID
+     LEFT JOIN \`user\` u ON u.userID = i.issuedByUserID
+     WHERE r.clientID = ?
+     ORDER BY i.issuedAt DESC, i.invoiceID DESC`,
+    [clientID],
+  );
+
   return {
     profile,
     summary: summaryRows[0] ?? { totalRentals: 0, lifetimeSpend: 0, loyaltyDiscountPercent: 0 },
@@ -152,7 +170,43 @@ export async function getClientAccountOverview(clientID: number) {
     verifications,
     payments,
     currencies,
+    invoices,
   };
+}
+
+export async function getClientInvoiceDetail(clientID: number, invoiceID: number) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT i.invoiceID, i.invoiceNumber, i.invoiceType, i.reservationID,
+            i.creditsInvoiceID, i.status, i.isFinal, i.issuedAt, i.currencyCode,
+            i.customerName, i.customerEmail, i.customerAddress,
+            i.subtotal, i.discount, i.taxTotal, i.total, i.voidReason,
+            u.username AS issuedBy,
+            c.plate AS carPlate, b.brandName, mo.modelName,
+            r.startDate, r.endDate
+     FROM invoice i
+     JOIN reservation r ON r.reservationID = i.reservationID
+     JOIN car c ON c.carID = r.carID
+     JOIN model mo ON mo.modelID = c.modelID
+     JOIN brand b ON b.brandID = mo.brandID
+     LEFT JOIN \`user\` u ON u.userID = i.issuedByUserID
+     WHERE i.invoiceID = ? AND r.clientID = ?
+     LIMIT 1`,
+    [invoiceID, clientID],
+  );
+  const invoice = rows[0];
+  if (!invoice) {
+    throw new NotFoundError('Invoice not found');
+  }
+
+  const [lines] = await pool.query<RowDataPacket[]>(
+    `SELECT lineID, invoiceID, lineNo, description, quantity, unitAmount, amount, taxRatePercent, taxAmount
+     FROM invoiceline
+     WHERE invoiceID = ?
+     ORDER BY lineNo ASC`,
+    [invoiceID],
+  );
+
+  return { invoice, lines };
 }
 
 export async function updateClientUsername(

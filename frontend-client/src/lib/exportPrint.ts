@@ -1,4 +1,9 @@
-import type { AccountPayment, AccountProfile, AccountReservation } from '../features/account/clientAccountApi';
+import type {
+  AccountInvoiceDetailResponse,
+  AccountPayment,
+  AccountProfile,
+  AccountReservation,
+} from '../features/account/clientAccountApi';
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -72,8 +77,16 @@ function printHtml(title: string, bodyHtml: string): void {
     .right h1 { margin: 0; font-size: 18px; }
     .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 14px; background: #f8fafc; }
     .box-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 6px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
     .val { font-weight: 600; text-align: right; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; border: 1px solid #cbd5e1; background: #f1f5f9; font-size: 10px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 11px; }
+    th { text-align: left; border-bottom: 1.5px solid #0f172a; padding: 6px 8px; font-size: 10px; text-transform: uppercase; color: #475569; }
+    td { border-bottom: 1px solid #e2e8f0; padding: 7px 8px; }
+    .num { text-align: right; white-space: nowrap; }
+    .totals { max-width: 280px; margin-left: auto; margin-top: 12px; }
     .grand { font-size: 15px; font-weight: 700; border-top: 1.5px solid #0f172a; padding-top: 8px; margin-top: 8px; }
     .foot { margin-top: 24px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
   </style>
@@ -175,4 +188,86 @@ export function printClientPaymentReceipt(p: AccountPayment, profile: AccountPro
     </div>`;
 
   printHtml(`Receipt-${p.receiptNumber}`, html);
+}
+
+export function printClientInvoiceDocument(detail: AccountInvoiceDetailResponse): void {
+  const inv = detail.invoice;
+  const lineRows = detail.lines
+    .map(
+      (l) => `
+      <tr>
+        <td class="mono">${l.lineNo}</td>
+        <td>${escapeHtml(l.description)}</td>
+        <td class="num">${l.quantity}</td>
+        <td class="num">€${Number(l.unitAmount).toFixed(2)}</td>
+        <td class="num">${Number(l.taxRatePercent ?? 0).toFixed(1)}% (€${Number(l.taxAmount).toFixed(2)})</td>
+        <td class="num"><strong>€${Number(l.amount).toFixed(2)}</strong></td>
+      </tr>`,
+    )
+    .join('');
+
+  const vehicleInfo =
+    inv.brandName && inv.modelName
+      ? `${inv.brandName} ${inv.modelName}${inv.carPlate ? ` (${inv.carPlate})` : ''}`
+      : inv.carPlate ?? '—';
+
+  const html = `
+    <div class="head">
+      <div>
+        <div class="brand">RentACar Platform</div>
+        <div class="sub">Fiscal Billing Document</div>
+      </div>
+      <div class="right">
+        <h1>${escapeHtml(inv.invoiceType)} ${escapeHtml(inv.invoiceNumber)}</h1>
+        <div class="sub">
+          Status: <span class="badge">${escapeHtml(inv.status)}</span>
+          · Issued: ${escapeHtml(new Date(inv.issuedAt).toLocaleString())}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="box">
+        <div class="box-title">Bill To</div>
+        <div style="font-weight: 700; margin-bottom: 4px;">${escapeHtml(inv.customerName)}</div>
+        ${inv.customerEmail ? `<div>${escapeHtml(inv.customerEmail)}</div>` : ''}
+        ${inv.customerAddress ? `<div style="color:#475569; margin-top:2px;">${escapeHtml(inv.customerAddress)}</div>` : ''}
+      </div>
+      <div class="box">
+        <div class="box-title">Booking &amp; Document Info</div>
+        <div class="row"><span>Reservation #</span><span class="val mono">#${inv.reservationID}</span></div>
+        <div class="row"><span>Vehicle</span><span class="val">${escapeHtml(vehicleInfo)}</span></div>
+        <div class="row"><span>Currency</span><span class="val">${escapeHtml(inv.currencyCode)}</span></div>
+        ${inv.issuedBy ? `<div class="row"><span>Issued By</span><span class="val">${escapeHtml(inv.issuedBy)}</span></div>` : ''}
+        ${inv.voidReason ? `<div class="row"><span>Void Reason</span><span class="val">${escapeHtml(inv.voidReason)}</span></div>` : ''}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Description</th>
+          <th class="num">Qty</th>
+          <th class="num">Unit Price</th>
+          <th class="num">Tax</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${lineRows}</tbody>
+    </table>
+
+    <div class="totals">
+      <div class="row"><span>Subtotal</span><span class="val">€${Number(inv.subtotal).toFixed(2)}</span></div>
+      ${Number(inv.discount ?? 0) > 0 ? `<div class="row"><span>Discount included</span><span class="val">-€${Number(inv.discount).toFixed(2)}</span></div>` : ''}
+      <div class="row"><span>Tax Total</span><span class="val">€${Number(inv.taxTotal).toFixed(2)}</span></div>
+      <div class="row grand"><span>Total</span><span>€${Number(inv.total).toFixed(2)} ${escapeHtml(inv.currencyCode)}</span></div>
+    </div>
+
+    <div class="foot">
+      <span>Document ID: ${inv.invoiceID} · ${escapeHtml(inv.invoiceNumber)}</span>
+      <span>Printed ${escapeHtml(new Date().toLocaleString())}</span>
+    </div>`;
+
+  printHtml(inv.invoiceNumber, html);
 }

@@ -31,6 +31,7 @@ import {
   deleteClientPendingVerification,
   getClientAccountOverview,
   getClientBookingQuote,
+  getClientInvoiceDetail,
   payClientReservation,
   requestClientDateChange,
   submitClientVerification,
@@ -165,6 +166,15 @@ clientAccountRouter.post(
     res.status(201).json(created);
   },
 );
+
+clientAccountRouter.get('/invoices/:id', async (req, res) => {
+  const invoiceID = Number(req.params.id);
+  if (!Number.isInteger(invoiceID) || invoiceID <= 0) {
+    throw new BadRequestError('Invalid invoice ID');
+  }
+  const detail = await getClientInvoiceDetail(req.client!.clientID, invoiceID);
+  res.json(detail);
+});
 
 clientAccountRouter.delete('/verifications/:id', async (req, res) => {
   const verificationID = Number(req.params.id);

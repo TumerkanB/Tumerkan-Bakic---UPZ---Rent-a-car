@@ -1,19 +1,27 @@
-import { AlertTriangle, Calendar, Clock, CreditCard, Download, LogOut, Printer, Search, Settings, Shield, User, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, CreditCard, Download, Eye, FileText, LogOut, Printer, Search, Settings, Shield, User, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES, STORAGE_KEYS } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
-import { exportClientCsv, printClientBooking, printClientPaymentReceipt } from '../../lib/exportPrint';
+import {
+  exportClientCsv,
+  printClientBooking,
+  printClientInvoiceDocument,
+  printClientPaymentReceipt,
+} from '../../lib/exportPrint';
 import { checkClientAvailability, fetchGeo, type GeoResponse } from '../auth/clientAuthApi';
 import { useClientAuth } from '../auth/ClientAuthContext';
 import {
   changeClientPassword,
   fetchAccountOverview,
+  fetchClientInvoiceDetail,
   updateClientProfile,
   updateClientUsername,
+  type AccountInvoiceDetailResponse,
   type AccountOverviewResponse,
   type AccountReservation,
 } from './clientAccountApi';
+import { ClientInvoiceModal } from './ClientInvoiceModal';
 import { ClientReservationActions } from './ClientReservationActions';
 import { ClientVerificationSection } from './ClientVerificationSection';
 import { OnlineCheckoutModal } from './OnlineCheckoutModal';
@@ -96,6 +104,11 @@ export function AccountPage() {
     reservation: AccountReservation;
     type: 'Deposit' | 'Payment';
   } | null>(null);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [invoiceDetail, setInvoiceDetail] = useState<AccountInvoiceDetailResponse | null>(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+  const [printingInvoiceId, setPrintingInvoiceId] = useState<number | null>(null);
 
   // Security: username form
   const [newUsername, setNewUsername] = useState('');
@@ -282,6 +295,33 @@ export function AccountPage() {
     localStorage.setItem(STORAGE_KEYS.CLIENT_PREFS, JSON.stringify(prefs));
     setPrefsSaved(true);
     setTimeout(() => setPrefsSaved(false), 2500);
+  }
+
+  async function handleViewInvoice(invoiceID: number) {
+    setInvoiceModalOpen(true);
+    setInvoiceDetail(null);
+    setInvoiceError(null);
+    setInvoiceLoading(true);
+    try {
+      const detail = await fetchClientInvoiceDetail(invoiceID);
+      setInvoiceDetail(detail);
+    } catch (err) {
+      setInvoiceError(err instanceof ApiError ? err.message : 'Unable to load invoice document');
+    } finally {
+      setInvoiceLoading(false);
+    }
+  }
+
+  async function handleDirectPrintInvoice(invoiceID: number) {
+    setPrintingInvoiceId(invoiceID);
+    try {
+      const detail = await fetchClientInvoiceDetail(invoiceID);
+      printClientInvoiceDocument(detail);
+    } catch {
+      await handleViewInvoice(invoiceID);
+    } finally {
+      setPrintingInvoiceId(null);
+    }
   }
 
   return (
@@ -571,7 +611,26 @@ export function AccountPage() {
                             Deposit held: €{Number(r.depositHeld).toFixed(2)}
                           </div>
                         )}
-                        <div className="pt-1">
+                        <div className="flex flex-wrap justify-end gap-1.5 pt-1">
+                          {(() => {
+                            const issuedInv = data.invoices?.find(
+                              (inv) =>
+                                inv.reservationID === r.reservationID &&
+                                inv.status === 'Issued' &&
+                                inv.invoiceType === 'Invoice',
+                            );
+                            if (!issuedInv) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleViewInvoice(issuedInv.invoiceID)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                Invoice
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => printClientBooking(r, data.profile)}
@@ -767,6 +826,114 @@ export function AccountPage() {
                   setData(refreshed);
                 }}
               />
+
+              <div className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">Invoices &amp; credit notes</h2>
+                  {(data.invoices?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportClientCsv(
+                          'my-invoices.csv',
+                          ['Document #', 'Type', 'Reservation #', 'Vehicle', 'Subtotal', 'Discount', 'Tax', 'Total', 'Currency', 'Status', 'Issued At'],
+                          (data.invoices ?? []).map((inv) => [
+                            inv.invoiceNumber,
+                            inv.invoiceType,
+                            inv.reservationID,
+                            inv.brandName && inv.modelName
+                              ? `${inv.brandName} ${inv.modelName} (${inv.carPlate ?? ''})`
+                              : inv.carPlate ?? '',
+                            Number(inv.subtotal).toFixed(2),
+                            Number(inv.discount ?? 0).toFixed(2),
+                            Number(inv.taxTotal).toFixed(2),
+                            Number(inv.total).toFixed(2),
+                            inv.currencyCode,
+                            inv.status,
+                            inv.issuedAt,
+                          ]),
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export CSV
+                    </button>
+                  )}
+                </div>
+                {(data.invoices?.length ?? 0) === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500">No invoices have been issued yet.</p>
+                ) : (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                      <thead className="text-xs font-medium uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-4">Document</th>
+                          <th className="py-2 pr-4">Type</th>
+                          <th className="py-2 pr-4">Reservation</th>
+                          <th className="py-2 pr-4">Vehicle</th>
+                          <th className="py-2 pr-4">Total</th>
+                          <th className="py-2 pr-4">Status</th>
+                          <th className="py-2 pr-4">Issued</th>
+                          <th className="py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(data.invoices ?? []).map((inv) => (
+                          <tr key={inv.invoiceID}>
+                            <td className="py-2.5 pr-4 font-mono text-xs font-medium text-slate-900">
+                              {inv.invoiceNumber}
+                            </td>
+                            <td className="py-2.5 pr-4 text-xs text-slate-700">{inv.invoiceType}</td>
+                            <td className="py-2.5 pr-4 font-mono text-xs text-slate-600">#{inv.reservationID}</td>
+                            <td className="py-2.5 pr-4 text-xs text-slate-700">
+                              {inv.brandName && inv.modelName
+                                ? `${inv.brandName} ${inv.modelName}`
+                                : inv.carPlate ?? '—'}
+                            </td>
+                            <td className="py-2.5 pr-4 font-medium text-slate-900">
+                              €{Number(inv.total).toFixed(2)} {inv.currencyCode}
+                            </td>
+                            <td className="py-2.5 pr-4">
+                              <span
+                                className={`rounded px-2 py-0.5 text-xs font-medium ${
+                                  inv.status === 'Issued'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-red-50 text-red-700'
+                                }`}
+                              >
+                                {inv.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-4 text-xs text-slate-600">{formatDateTime(inv.issuedAt)}</td>
+                            <td className="py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewInvoice(inv.invoiceID)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={printingInvoiceId === inv.invoiceID}
+                                  onClick={() => handleDirectPrintInvoice(inv.invoiceID)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  Print
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1070,6 +1237,19 @@ export function AccountPage() {
           onPaid={async () => {
             const refreshed = await fetchAccountOverview();
             setData(refreshed);
+          }}
+        />
+      )}
+
+      {invoiceModalOpen && (
+        <ClientInvoiceModal
+          detail={invoiceDetail}
+          loading={invoiceLoading}
+          error={invoiceError}
+          onClose={() => {
+            setInvoiceModalOpen(false);
+            setInvoiceDetail(null);
+            setInvoiceError(null);
           }}
         />
       )}

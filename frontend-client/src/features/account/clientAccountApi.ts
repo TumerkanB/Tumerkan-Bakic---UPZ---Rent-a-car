@@ -95,6 +95,49 @@ export interface AccountPayment {
   paidAt: string;
 }
 
+export interface AccountInvoice {
+  invoiceID: number;
+  invoiceNumber: string;
+  invoiceType: 'Invoice' | 'CreditNote';
+  reservationID: number;
+  creditsInvoiceID: number | null;
+  status: 'Issued' | 'Voided';
+  isFinal: number;
+  issuedAt: string;
+  currencyCode: string;
+  customerName: string;
+  customerEmail: string | null;
+  customerAddress: string | null;
+  subtotal: number;
+  discount: number;
+  taxTotal: number;
+  total: number;
+  voidReason: string | null;
+  issuedBy: string | null;
+  carPlate?: string;
+  brandName?: string;
+  modelName?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface AccountInvoiceLine {
+  lineID: number;
+  invoiceID: number;
+  lineNo: number;
+  description: string;
+  quantity: number;
+  unitAmount: number;
+  amount: number;
+  taxRatePercent: number;
+  taxAmount: number;
+}
+
+export interface AccountInvoiceDetailResponse {
+  invoice: AccountInvoice;
+  lines: AccountInvoiceLine[];
+}
+
 export interface AccountOverviewResponse {
   profile: AccountProfile;
   summary: AccountSummary;
@@ -102,10 +145,15 @@ export interface AccountOverviewResponse {
   verifications: AccountVerification[];
   payments: AccountPayment[];
   currencies: AccountCurrency[];
+  invoices: AccountInvoice[];
 }
 
 export function fetchAccountOverview(): Promise<AccountOverviewResponse> {
   return apiRequest<AccountOverviewResponse>('/client/account');
+}
+
+export function fetchClientInvoiceDetail(invoiceID: number): Promise<AccountInvoiceDetailResponse> {
+  return apiRequest<AccountInvoiceDetailResponse>(`/client/account/invoices/${invoiceID}`);
 }
 
 export function updateClientProfile(payload: {
