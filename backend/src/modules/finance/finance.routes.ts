@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import {
+  batchIssueInvoicesSchema,
   financeListQuerySchema,
   idParamSchema,
   refundMethodSchema,
@@ -10,6 +11,7 @@ import {
 import {
   getInvoiceDetail,
   issueInvoice,
+  issueReadyInvoices,
   listInvoices,
   listPayments,
   listPendingRefunds,
@@ -27,6 +29,8 @@ paymentsRouter.get('/', validate({ query: financeListQuerySchema }), async (req,
     pageSize: number;
     q?: string;
     paymentType?: string;
+    fromDate?: string;
+    toDate?: string;
   };
   const result = await listPayments({ ...q, userBranchId: req.user!.branchID });
   res.json(result);
@@ -56,6 +60,9 @@ invoicesRouter.get('/', validate({ query: financeListQuerySchema }), async (req,
     pageSize: number;
     q?: string;
     invoiceStatus?: string;
+    invoiceType?: string;
+    fromDate?: string;
+    toDate?: string;
   };
   const result = await listInvoices({ ...q, userBranchId: req.user!.branchID });
   res.json(result);
@@ -64,6 +71,12 @@ invoicesRouter.get('/', validate({ query: financeListQuerySchema }), async (req,
 invoicesRouter.get('/status', async (req, res) => {
   const data = await listUninvoicedReservations(req.user!.branchID);
   res.json({ data });
+});
+
+invoicesRouter.post('/issue-ready', validate({ body: batchIssueInvoicesSchema }), async (req, res) => {
+  const { reservationIDs } = req.body as { reservationIDs?: number[] };
+  const result = await issueReadyInvoices(req.user!.userID, req.user!.branchID, reservationIDs);
+  res.status(result.issuedCount > 0 ? 201 : 200).json(result);
 });
 
 invoicesRouter.get('/:id', validate({ params: idParamSchema }), async (req, res) => {

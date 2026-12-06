@@ -11,6 +11,8 @@ export async function listPayments(params: {
   pageSize: number;
   q?: string;
   paymentType?: string;
+  fromDate?: string;
+  toDate?: string;
   userBranchId: number | null;
 }) {
   const conditions: string[] = [];
@@ -24,6 +26,14 @@ export async function listPayments(params: {
     conditions.push('vp.paymentType = ?');
     values.push(params.paymentType);
   }
+  if (params.fromDate) {
+    conditions.push('DATE(vp.paidAt) >= ?');
+    values.push(params.fromDate);
+  }
+  if (params.toDate) {
+    conditions.push('DATE(vp.paidAt) <= ?');
+    values.push(params.toDate);
+  }
   if (params.q) {
     conditions.push('(vp.receiptNumber LIKE ? OR vp.reference LIKE ? OR CAST(vp.reservationID AS CHAR) = ?)');
     const p = `%${params.q}%`;
@@ -33,8 +43,11 @@ export async function listPayments(params: {
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const offset = (params.page - 1) * params.pageSize;
 
-  const [countRows] = await pool.query<CountRow[]>(
-    `SELECT COUNT(*) AS total
+  const [countRows] = await pool.query<
+    (CountRow & { netAmountBase: number })[]
+  >(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(IF(vp.paymentType IN ('Payment', 'Deposit'), vp.amountBase, -vp.amountBase)), 0) AS netAmountBase
      FROM view_payment vp
      JOIN reservation r ON r.reservationID = vp.reservationID
      ${where}`,
@@ -50,7 +63,15 @@ export async function listPayments(params: {
     [...values, params.pageSize, offset],
   );
 
-  return { data, total: countRows[0]?.total ?? 0, page: params.page, pageSize: params.pageSize };
+  return {
+    data,
+    total: countRows[0]?.total ?? 0,
+    page: params.page,
+    pageSize: params.pageSize,
+    summary: {
+      netAmountBase: Number(countRows[0]?.netAmountBase ?? 0),
+    },
+  };
 }
 
 export async function listPendingRefunds(userBranchId: number | null) {
@@ -78,6 +99,9 @@ export async function listInvoices(params: {
   pageSize: number;
   q?: string;
   invoiceStatus?: string;
+  invoiceType?: string;
+  fromDate?: string;
+  toDate?: string;
   userBranchId: number | null;
 }) {
   const conditions: string[] = [];
@@ -91,6 +115,18 @@ export async function listInvoices(params: {
     conditions.push('vi.status = ?');
     values.push(params.invoiceStatus);
   }
+  if (params.invoiceType) {
+    conditions.push('vi.invoiceType = ?');
+    values.push(params.invoiceType);
+  }
+  if (params.fromDate) {
+    conditions.push('DATE(vi.issuedAt) >= ?');
+    values.push(params.fromDate);
+  }
+  if (params.toDate) {
+    conditions.push('DATE(vi.issuedAt) <= ?');
+    values.push(params.toDate);
+  }
   if (params.q) {
     conditions.push('(vi.invoiceNumber LIKE ? OR vi.customerName LIKE ? OR CAST(vi.reservationID AS CHAR) = ?)');
     const p = `%${params.q}%`;
@@ -100,8 +136,13 @@ export async function listInvoices(params: {
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const offset = (params.page - 1) * params.pageSize;
 
-  const [countRows] = await pool.query<CountRow[]>(
-    `SELECT COUNT(*) AS total
+  const [countRows] = await pool.query<
+    (CountRow & { totalSubtotal: number; totalTax: number; totalAmount: number })[]
+  >(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(IF(vi.status = 'Issued', vi.subtotal, 0)), 0) AS totalSubtotal,
+            COALESCE(SUM(IF(vi.status = 'Issued', vi.taxTotal, 0)), 0) AS totalTax,
+            COALESCE(SUM(IF(vi.status = 'Issued', vi.total, 0)), 0) AS totalAmount
      FROM view_invoice vi
      JOIN reservation r ON r.reservationID = vi.reservationID
      ${where}`,
@@ -117,7 +158,17 @@ export async function listInvoices(params: {
     [...values, params.pageSize, offset],
   );
 
-  return { data, total: countRows[0]?.total ?? 0, page: params.page, pageSize: params.pageSize };
+  return {
+    data,
+    total: countRows[0]?.total ?? 0,
+    page: params.page,
+    pageSize: params.pageSize,
+    summary: {
+      totalSubtotal: Number(countRows[0]?.totalSubtotal ?? 0),
+      totalTax: Number(countRows[0]?.totalTax ?? 0),
+      totalAmount: Number(countRows[0]?.totalAmount ?? 0),
+    },
+  };
 }
 
 export async function listUninvoicedReservations(userBranchId: number | null) {
@@ -168,4 +219,48 @@ export async function issueInvoice(userId: number, reservationID: number) {
     const [out] = await conn.query<RowDataPacket[]>(`SELECT @out_inv_id AS invoiceID`);
     return { invoiceID: Number(out[0]?.invoiceID) };
   });
+}
+
+export async function issueReadyInvoices(
+  userId: number,
+  userBranchId: number | null,
+  reservationIDs?: number[],
+) {
+  const queue = await listUninvoicedReservations(userBranchId);
+  const idFilter = reservationIDs ? new Set(reservationIDs) : null;
+
+  const filtered = idFilter
+    ? queue.filter((row) => idFilter.has(Number(row.reservationID)))
+    : queue;
+  const readyRows = filtered.filter((row) => row.invoiceState === 'NotInvoiced');
+  const skippedOutdatedCount = filtered.filter((row) => row.invoiceState === 'Outdated').length;
+
+  const issued: Array<{ reservationID: number; invoiceID: number }> = [];
+  const failed: Array<{ reservationID: number; message: string }> = [];
+
+  if (readyRows.length > 0) {
+    await withDbSession(userId, async (conn) => {
+      for (const row of readyRows) {
+        const resId = Number(row.reservationID);
+        try {
+          await conn.query(`CALL sp_issue_invoice(?, @out_inv_id)`, [resId]);
+          const [out] = await conn.query<RowDataPacket[]>(`SELECT @out_inv_id AS invoiceID`);
+          issued.push({ reservationID: resId, invoiceID: Number(out[0]?.invoiceID) });
+        } catch (err) {
+          failed.push({
+            reservationID: resId,
+            message: err instanceof Error ? err.message : 'Unable to issue invoice',
+          });
+        }
+      }
+    });
+  }
+
+  return {
+    issuedCount: issued.length,
+    skippedOutdatedCount,
+    failedCount: failed.length,
+    issued,
+    failed,
+  };
 }

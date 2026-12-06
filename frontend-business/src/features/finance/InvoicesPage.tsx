@@ -1,7 +1,8 @@
-import { Eye, Printer, X, XCircle } from 'lucide-react';
+import { CheckCheck, Eye, Printer, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { DateRangeInputs } from '../../components/ui/DateRangeInputs';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
@@ -12,6 +13,7 @@ import {
   fetchInvoices,
   fetchInvoiceStatusQueue,
   issueInvoice,
+  issueReadyInvoices,
   voidInvoice,
   type InvoiceRow,
   type InvoiceStatusRow,
@@ -25,6 +27,11 @@ export function InvoicesPage() {
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [invoiceType, setInvoiceType] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [invoiceSummary, setInvoiceSummary] = useState({ totalSubtotal: 0, totalTax: 0, totalAmount: 0 });
+  const [batchIssuing, setBatchIssuing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,17 +42,55 @@ export function InvoicesPage() {
     setLoading(true);
     setError(null);
     Promise.all([
-      fetchInvoices({ page, pageSize: 20, q: q || undefined, invoiceStatus: status || undefined }),
+      fetchInvoices({
+        page,
+        pageSize: 20,
+        q: q || undefined,
+        invoiceStatus: status || undefined,
+        invoiceType: invoiceType || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+      }),
       fetchInvoiceStatusQueue(),
     ])
       .then(([iRes, qRes]) => {
         setRows(iRes.data);
         setTotal(iRes.total);
+        if (iRes.summary) {
+          setInvoiceSummary(iRes.summary);
+        }
         setQueue(qRes.data);
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load invoices'))
       .finally(() => setLoading(false));
-  }, [page, q, status]);
+  }, [page, q, status, invoiceType, fromDate, toDate]);
+
+  const readyQueue = queue.filter((item) => item.invoiceState === 'NotInvoiced');
+
+  async function handleIssueAllReady() {
+    if (readyQueue.length === 0) return;
+    setBatchIssuing(true);
+    try {
+      const res = await issueReadyInvoices();
+      const parts = [`Issued ${res.issuedCount} invoice${res.issuedCount === 1 ? '' : 's'}`];
+      if (res.skippedOutdatedCount > 0) {
+        parts.push(`${res.skippedOutdatedCount} outdated skipped (void first)`);
+      }
+      if (res.failedCount > 0) {
+        parts.push(`${res.failedCount} failed`);
+      }
+      if (res.issuedCount > 0) {
+        showSuccess(parts.join(' · '));
+      } else {
+        showError(parts.join(' · '));
+      }
+      load();
+    } catch (err) {
+      showError(err instanceof ApiError ? err.message : 'Batch invoicing failed');
+    } finally {
+      setBatchIssuing(false);
+    }
+  }
 
   useEffect(() => {
     load();
@@ -142,14 +187,53 @@ export function InvoicesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Invoices &amp; Credit Notes</h1>
-        <p className="text-sm text-slate-500">Immutable fiscal documents and reservations awaiting invoicing.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Invoices &amp; Credit Notes</h1>
+          <p className="text-sm text-slate-500">Immutable fiscal documents and reservations awaiting invoicing.</p>
+        </div>
+        {!loading && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
+            <div>
+              <div className="text-[11px] text-slate-500">Issued subtotal</div>
+              <div className="font-semibold text-slate-900">€{invoiceSummary.totalSubtotal.toFixed(2)}</div>
+            </div>
+            <div className="border-l border-slate-200 pl-3">
+              <div className="text-[11px] text-slate-500">Tax</div>
+              <div className="font-semibold text-slate-900">€{invoiceSummary.totalTax.toFixed(2)}</div>
+            </div>
+            <div className="border-l border-slate-200 pl-3">
+              <div className="text-[11px] text-slate-500">Issued total ({total} docs)</div>
+              <div className="font-bold text-slate-900">€{invoiceSummary.totalAmount.toFixed(2)}</div>
+            </div>
+          </div>
+        )}
       </div>
 
       {queue.length > 0 && (
         <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4">
-          <h2 className="text-sm font-semibold text-slate-900">Needs Invoicing ({queue.length})</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Needs Invoicing ({queue.length})</h2>
+              <p className="text-xs text-slate-600">
+                {readyQueue.length} ready for batch issue
+                {queue.length > readyQueue.length
+                  ? ` · ${queue.length - readyQueue.length} outdated (void existing invoice first)`
+                  : ''}
+              </p>
+            </div>
+            {readyQueue.length > 0 && (
+              <button
+                type="button"
+                disabled={batchIssuing}
+                onClick={handleIssueAllReady}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                {batchIssuing ? 'Issuing ready invoices...' : `Issue All Ready (${readyQueue.length})`}
+              </button>
+            )}
+          </div>
           <div className="mt-2 space-y-2">
             {queue.map((item) => (
               <div
@@ -203,24 +287,53 @@ export function InvoicesPage() {
         exportTitle="Invoices & Credit Notes"
         onExportAll={() =>
           fetchAllPaged((p, ps) =>
-            fetchInvoices({ page: p, pageSize: ps, q: q || undefined, invoiceStatus: status || undefined }).then(
-              (res) => ({ items: res.data, total: res.total }),
-            ),
+            fetchInvoices({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              invoiceStatus: status || undefined,
+              invoiceType: invoiceType || undefined,
+              fromDate: fromDate || undefined,
+              toDate: toDate || undefined,
+            }).then((res) => ({ items: res.data, total: res.total })),
           )
         }
         filters={
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-          >
-            <option value="">All statuses</option>
-            <option value="Issued">Issued</option>
-            <option value="Voided">Voided</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">All statuses</option>
+              <option value="Issued">Issued</option>
+              <option value="Voided">Voided</option>
+            </select>
+            <select
+              value={invoiceType}
+              onChange={(e) => {
+                setInvoiceType(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">All doc types</option>
+              <option value="Invoice">Invoice</option>
+              <option value="CreditNote">CreditNote</option>
+            </select>
+            <DateRangeInputs
+              fromDate={fromDate}
+              toDate={toDate}
+              onChange={(nextFrom, nextTo) => {
+                setFromDate(nextFrom);
+                setToDate(nextTo);
+                setPage(1);
+              }}
+            />
+          </div>
         }
       />
 

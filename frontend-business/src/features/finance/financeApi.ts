@@ -55,8 +55,12 @@ export function fetchPayments(params: {
   pageSize: number;
   q?: string;
   paymentType?: string;
+  fromDate?: string;
+  toDate?: string;
 }) {
-  return apiRequest<PagedResult<PaymentRow>>('/payments', { query: params });
+  return apiRequest<
+    PagedResult<PaymentRow> & { summary?: { netAmountBase: number } }
+  >('/payments', { query: params });
 }
 
 export function fetchPendingRefunds() {
@@ -72,12 +76,32 @@ export function fetchInvoices(params: {
   pageSize: number;
   q?: string;
   invoiceStatus?: string;
+  invoiceType?: string;
+  fromDate?: string;
+  toDate?: string;
 }) {
-  return apiRequest<PagedResult<InvoiceRow>>('/invoices', { query: params });
+  return apiRequest<
+    PagedResult<InvoiceRow> & {
+      summary?: { totalSubtotal: number; totalTax: number; totalAmount: number };
+    }
+  >('/invoices', { query: params });
 }
 
 export function fetchInvoiceStatusQueue() {
   return apiRequest<{ data: InvoiceStatusRow[] }>('/invoices/status');
+}
+
+export function issueReadyInvoices(reservationIDs?: number[]) {
+  return apiRequest<{
+    issuedCount: number;
+    skippedOutdatedCount: number;
+    failedCount: number;
+    issued: { reservationID: number; invoiceID: number }[];
+    failed: { reservationID: number; message: string }[];
+  }>('/invoices/issue-ready', {
+    method: 'POST',
+    body: reservationIDs ? { reservationIDs } : {},
+  });
 }
 
 export function fetchInvoiceDetail(id: number) {

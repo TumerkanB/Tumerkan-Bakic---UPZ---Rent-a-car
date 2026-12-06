@@ -2,6 +2,7 @@ import { Printer } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { DateRangeInputs } from '../../components/ui/DateRangeInputs';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
@@ -22,6 +23,9 @@ export function PaymentsPage() {
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [paymentType, setPaymentType] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [netAmountBase, setNetAmountBase] = useState<number>(0);
   const [pendingRefunds, setPendingRefunds] = useState<PendingRefundRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,17 +34,25 @@ export function PaymentsPage() {
     setLoading(true);
     setError(null);
     Promise.all([
-      fetchPayments({ page, pageSize: 20, q: q || undefined, paymentType: paymentType || undefined }),
+      fetchPayments({
+        page,
+        pageSize: 20,
+        q: q || undefined,
+        paymentType: paymentType || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+      }),
       fetchPendingRefunds(),
     ])
       .then(([pRes, rRes]) => {
         setRows(pRes.data);
         setTotal(pRes.total);
+        setNetAmountBase(Number(pRes.summary?.netAmountBase ?? 0));
         setPendingRefunds(rRes.data);
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load payments'))
       .finally(() => setLoading(false));
-  }, [page, q, paymentType]);
+  }, [page, q, paymentType, fromDate, toDate]);
 
   useEffect(() => {
     load();
@@ -121,9 +133,17 @@ export function PaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Payments &amp; Refunds</h1>
-        <p className="text-sm text-slate-500">Immutable payment ledger and pending overpayment/deposit refunds.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Payments &amp; Refunds</h1>
+          <p className="text-sm text-slate-500">Immutable payment ledger and pending overpayment/deposit refunds.</p>
+        </div>
+        {!loading && (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-right">
+            <div className="text-[11px] text-slate-500">Filtered net total ({total} entries)</div>
+            <div className="text-base font-bold text-slate-900">€{netAmountBase.toFixed(2)}</div>
+          </div>
+        )}
       </div>
 
       {pendingRefunds.length > 0 && (
@@ -184,26 +204,42 @@ export function PaymentsPage() {
         exportTitle="Payments & Refunds Ledger"
         onExportAll={() =>
           fetchAllPaged((p, ps) =>
-            fetchPayments({ page: p, pageSize: ps, q: q || undefined, paymentType: paymentType || undefined }).then(
-              (res) => ({ items: res.data, total: res.total }),
-            ),
+            fetchPayments({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              paymentType: paymentType || undefined,
+              fromDate: fromDate || undefined,
+              toDate: toDate || undefined,
+            }).then((res) => ({ items: res.data, total: res.total })),
           )
         }
         filters={
-          <select
-            value={paymentType}
-            onChange={(e) => {
-              setPaymentType(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-          >
-            <option value="">All types</option>
-            <option value="Payment">Payment</option>
-            <option value="Deposit">Deposit</option>
-            <option value="Refund">Refund</option>
-            <option value="DepositRefund">DepositRefund</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={paymentType}
+              onChange={(e) => {
+                setPaymentType(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">All types</option>
+              <option value="Payment">Payment</option>
+              <option value="Deposit">Deposit</option>
+              <option value="Refund">Refund</option>
+              <option value="DepositRefund">DepositRefund</option>
+            </select>
+            <DateRangeInputs
+              fromDate={fromDate}
+              toDate={toDate}
+              onChange={(nextFrom, nextTo) => {
+                setFromDate(nextFrom);
+                setToDate(nextTo);
+                setPage(1);
+              }}
+            />
+          </div>
         }
       />
     </div>
