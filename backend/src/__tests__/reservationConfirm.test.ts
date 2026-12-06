@@ -7,12 +7,17 @@ import { createApp } from '../app.js';
 import { env } from '../config/env.js';
 import { pool } from '../db/pool.js';
 import type { AuthClient, AuthUser } from '../middleware/auth.js';
-import { listReservationsQuerySchema } from '../modules/reservations/reservations.schema.js';
+import {
+  declineReservationSchema,
+  listReservationsQuerySchema,
+} from '../modules/reservations/reservations.schema.js';
 
-test('listReservationsQuerySchema supports confirmed filter', () => {
+test('listReservationsQuerySchema and declineReservationSchema validate inputs cleanly', () => {
   assert.equal(listReservationsQuerySchema.parse({ confirmed: 'false' }).confirmed, 'false');
   assert.equal(listReservationsQuerySchema.parse({ confirmed: 'true' }).confirmed, 'true');
   assert.equal(listReservationsQuerySchema.safeParse({ confirmed: 'maybe' }).success, false);
+  assert.equal(declineReservationSchema.safeParse({ reason: '  ' }).success, false);
+  assert.equal(declineReservationSchema.parse({ reason: 'Vehicle unavailable' }).reason, 'Vehicle unavailable');
 });
 
 test('admin must confirm reservation before rental start and RBAC blocks non-admins', async (t) => {
@@ -24,11 +29,14 @@ test('admin must confirm reservation before rental start and RBAC blocks non-adm
   const baseUrl = `http://127.0.0.1:${address.port}/api/v1`;
 
   let createdReservationId: number | null = null;
+  let declinedReservationId: number | null = null;
 
   t.after(async () => {
-    if (createdReservationId !== null) {
-      await pool.execute('DELETE FROM reservationcharge WHERE reservationID = ?', [createdReservationId]).catch(() => undefined);
-      await pool.execute('DELETE FROM reservation WHERE reservationID = ?', [createdReservationId]).catch(() => undefined);
+    for (const rid of [createdReservationId, declinedReservationId]) {
+      if (rid !== null) {
+        await pool.execute('DELETE FROM reservationcharge WHERE reservationID = ?', [rid]).catch(() => undefined);
+        await pool.execute('DELETE FROM reservation WHERE reservationID = ?', [rid]).catch(() => undefined);
+      }
     }
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await pool.end();
@@ -210,4 +218,82 @@ test('admin must confirm reservation before rental start and RBAC blocks non-adm
     listConfJson.data.every((r) => Boolean(r.confirmedAt)),
     true,
   );
+
+  // Already-confirmed reservation cannot be declined (must use cancel instead)
+  const declineConfirmed = await fetch(`${baseUrl}/reservations/${createdReservationId}/decline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Dates conflict' }),
+  });
+  assert.equal(declineConfirmed.status, 400);
+
+  // Create a short-notice (<24h) unconfirmed booking and verify Admin decline skips late cancellation fees
+  const soonStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
+  const soonEnd = new Date(soonStart.getTime() + 48 * 60 * 60 * 1000);
+  const soonStartSql = soonStart.toISOString().slice(0, 19).replace('T', ' ');
+  const soonEndSql = soonEnd.toISOString().slice(0, 19).replace('T', ' ');
+
+  const [soonCars] = await pool.query<(RowDataPacket & { carID: number })[]>(
+    `SELECT c.carID
+     FROM car c
+     JOIN branch br ON br.branchID = c.branchID AND br.isActive = 1
+     WHERE c.status = 'Available'
+       AND fn_is_car_available(c.carID, ?, ?, NULL) = 1
+       AND fn_car_check(c.carID, ?) IS NULL
+       AND fn_calculate_price(c.carID, ?, ?) IS NOT NULL
+     ORDER BY c.carID ASC LIMIT 1`,
+    [soonStartSql, soonEndSql, soonEndSql, soonStartSql, soonEndSql],
+  );
+  assert.ok(soonCars[0], 'Expected an available car for short-notice decline test');
+
+  const createDeclineTarget = await fetch(`${baseUrl}/client/account/reservations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      carID: soonCars[0].carID,
+      startDate: soonStart.toISOString().slice(0, 19),
+      endDate: soonEnd.toISOString().slice(0, 19),
+    }),
+  });
+  assert.equal(createDeclineTarget.status, 201);
+  declinedReservationId = ((await createDeclineTarget.json()) as { reservationID: number }).reservationID;
+
+  // Non-admin Employee is blocked from declining
+  const empDecline = await fetch(`${baseUrl}/reservations/${declinedReservationId}/decline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${employeeToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Identity mismatch' }),
+  });
+  assert.equal(empDecline.status, 403);
+
+  // Admin declines with preset reason; verifies status=Cancelled, reason stored, and 0 CancellationFee rows
+  const adminDecline = await fetch(`${baseUrl}/reservations/${declinedReservationId}/decline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Vehicle unavailable' }),
+  });
+  assert.equal(adminDecline.status, 200);
+  const declineJson = (await adminDecline.json()) as { ok: boolean; status: string; reason: string };
+  assert.equal(declineJson.ok, true);
+  assert.equal(declineJson.status, 'Cancelled');
+  assert.equal(declineJson.reason, 'Declined by admin: Vehicle unavailable');
+
+  const [feeRows] = await pool.query<(RowDataPacket & { cnt: number })[]>(
+    `SELECT COUNT(*) AS cnt
+     FROM reservationcharge
+     WHERE reservationID = ? AND chargeType = 'CancellationFee'`,
+    [declinedReservationId],
+  );
+  assert.equal(Number(feeRows[0]?.cnt ?? 0), 0);
+
+  const clientOvDeclined = await fetch(`${baseUrl}/client/account`, {
+    headers: { Authorization: `Bearer ${clientToken}` },
+  });
+  assert.equal(clientOvDeclined.status, 200);
+  const ovDeclinedJson = (await clientOvDeclined.json()) as {
+    reservations: { reservationID: number; status: string; cancellationReason?: string | null }[];
+  };
+  const declinedRow = ovDeclinedJson.reservations.find((r) => r.reservationID === declinedReservationId);
+  assert.equal(declinedRow?.status, 'Cancelled');
+  assert.equal(declinedRow?.cancellationReason, 'Declined by admin: Vehicle unavailable');
 });

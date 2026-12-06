@@ -265,6 +265,13 @@ export function cancelReservation(id: number, reason: string) {
   return apiRequest(`/reservations/${id}/cancel`, { method: 'POST', body: { reason } });
 }
 
+export function declineReservation(id: number, reason: string) {
+  return apiRequest<{ ok: boolean; reservationID: number; status: string; reason: string }>(
+    `/reservations/${id}/decline`,
+    { method: 'POST', body: { reason } },
+  );
+}
+
 export function applyPromo(id: number, code: string) {
   return apiRequest(`/reservations/${id}/promo`, { method: 'POST', body: { code } });
 }

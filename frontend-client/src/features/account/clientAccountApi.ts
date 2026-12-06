@@ -36,6 +36,7 @@ export interface AccountReservation {
   status: 'Pending' | 'Active' | 'Completed' | 'Cancelled';
   confirmedAt: string | null;
   confirmedBy: string | null;
+  cancellationReason?: string | null;
   requestedStartDate: string | null;
   requestedEndDate: string | null;
   dateChangeStatus: 'Pending' | 'Approved' | 'Rejected' | null;

@@ -32,6 +32,7 @@ import {
   updateReservationDates,
   type ReservationWorkspace,
 } from './reservationsApi';
+import { DeclineBookingModal } from './DeclineBookingModal';
 
 export function ReservationDetailPage() {
   const { id } = useParams();
@@ -69,6 +70,7 @@ export function ReservationDetailPage() {
   const [endMileage, setEndMileage] = useState('');
   const [returnedAt, setReturnedAt] = useState(() => new Date().toISOString().slice(0, 16));
   const [cancelReason, setCancelReason] = useState('');
+  const [declineModalOpen, setDeclineModalOpen] = useState(false);
   const [dateChangeNoteInput, setDateChangeNoteInput] = useState('');
 
   // Payment form
@@ -168,14 +170,24 @@ export function ReservationDetailPage() {
             Print summary
           </button>
           {isPending && !r.confirmedAt && user?.roleName === 'Admin' && (
-            <button
-              type="button"
-              onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Confirm reservation
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Confirm reservation
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeclineModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+              >
+                <XCircle className="h-4 w-4" />
+                Decline booking
+              </button>
+            </>
           )}
           {isPending && (
             <button
@@ -203,14 +215,33 @@ export function ReservationDetailPage() {
             </span>
           </div>
           {user?.roleName === 'Admin' && (
-            <button
-              type="button"
-              onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
-            >
-              Confirm now
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDeclineModalOpen(true)}
+                className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={() => runAction(() => confirmReservation(resID), 'Reservation confirmed')}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Confirm now
+              </button>
+            </div>
           )}
+        </div>
+      )}
+
+      {r.status === 'Cancelled' && r.cancellationReason && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <XCircle className="h-4 w-4 shrink-0 text-red-600" />
+          <span>
+            <strong>Cancellation / Decline reason:</strong> {r.cancellationReason}
+            {r.cancelledBy ? ` (by ${r.cancelledBy})` : ''}
+          </span>
         </div>
       )}
 
@@ -914,6 +945,19 @@ export function ReservationDetailPage() {
           )}
         </div>
       </div>
+
+      {declineModalOpen && (
+        <DeclineBookingModal
+          reservationID={resID}
+          summaryLabel={`${r.clientName} · ${r.brandName} ${r.modelName} (${r.plate})`}
+          onClose={() => setDeclineModalOpen(false)}
+          onDeclined={() => {
+            setDeclineModalOpen(false);
+            showSuccess(`Reservation #${resID} declined`);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

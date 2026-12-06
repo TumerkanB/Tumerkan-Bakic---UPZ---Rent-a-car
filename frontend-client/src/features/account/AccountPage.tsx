@@ -594,6 +594,9 @@ export function AccountPage() {
                               : 'Waiting for administrator confirmation before pick-up & online payment.'}
                           </p>
                         )}
+                        {r.status === 'Cancelled' && r.cancellationReason && (
+                          <p className="text-xs text-red-700">Reason: {r.cancellationReason}</p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-4 text-right sm:flex-col sm:gap-1">

@@ -402,6 +402,41 @@ export async function cancelReservation(userId: number, reservationID: number, r
   });
 }
 
+export async function declineReservation(adminUserId: number, reservationID: number, reason: string) {
+  return withTransaction(adminUserId, async (conn) => {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT reservationID, status, confirmedAt FROM reservation WHERE reservationID = ? FOR UPDATE`,
+      [reservationID],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundError(`Reservation #${reservationID} not found`);
+    }
+    if (row.status !== 'Pending') {
+      throw new BadRequestError('Only a Pending reservation can be declined');
+    }
+    if (row.confirmedAt) {
+      throw new BadRequestError('Confirmed reservations must be cancelled instead of declined');
+    }
+
+    const storedReason = `Declined by admin: ${reason.trim()}`.slice(0, 255);
+    // Cancels directly inside transaction without calling sp_cancel_reservation so no late-cancellation fee is billed.
+    await conn.query(
+      `UPDATE reservation
+       SET status = 'Cancelled', cancellationReason = ?
+       WHERE reservationID = ?`,
+      [storedReason, reservationID],
+    );
+
+    return {
+      ok: true,
+      reservationID,
+      status: 'Cancelled',
+      reason: storedReason,
+    };
+  });
+}
+
 export async function applyPromo(userId: number, reservationID: number, code: string) {
   await withDbSession(userId, async (conn) => {
     await conn.query(`CALL sp_apply_promo(?, ?)`, [reservationID, code]);

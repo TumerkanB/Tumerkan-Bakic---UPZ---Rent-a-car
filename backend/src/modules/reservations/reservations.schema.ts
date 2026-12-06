@@ -59,6 +59,10 @@ export const cancelReservationSchema = z.object({
   reason: z.string().trim().min(1, 'Cancellation reason is required').max(255),
 });
 
+export const declineReservationSchema = z.object({
+  reason: z.string().trim().min(1, 'Decline reason is required').max(220),
+});
+
 export const dateChangeDecisionSchema = z.object({
   note: z.string().trim().max(255).optional(),
 });

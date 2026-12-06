@@ -1,4 +1,4 @@
-import { CalendarRange, Car, CheckCircle2, Eye, Plus } from 'lucide-react';
+import { CalendarRange, Car, CheckCircle2, Eye, Plus, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
@@ -10,6 +10,7 @@ import { fetchAllPaged } from '../../lib/exportUtils';
 import { useAuth } from '../auth/AuthContext';
 import { fetchBranches, type BranchItem } from '../fleet/fleetApi';
 import { confirmReservation, fetchReservations, type ReservationListRow } from './reservationsApi';
+import { DeclineBookingModal } from './DeclineBookingModal';
 
 export function ReservationsPage() {
   const { user } = useAuth();
@@ -38,6 +39,7 @@ export function ReservationsPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [declineTarget, setDeclineTarget] = useState<ReservationListRow | null>(null);
 
   useEffect(() => {
     fetchBranches().then((res) => setBranches(res.items)).catch(() => undefined);
@@ -188,21 +190,31 @@ export function ReservationsPage() {
       render: (r) => (
         <div className="flex items-center gap-1.5">
           {user?.roleName === 'Admin' && r.status === 'Pending' && !r.confirmedAt && (
-            <button
-              type="button"
-              onClick={() =>
-                confirmReservation(r.reservationID)
-                  .then(() => {
-                    showSuccess(`Reservation #${r.reservationID} confirmed`);
-                    load();
-                  })
-                  .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to confirm'))
-              }
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Confirm
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  confirmReservation(r.reservationID)
+                    .then(() => {
+                      showSuccess(`Reservation #${r.reservationID} confirmed`);
+                      load();
+                    })
+                    .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to confirm'))
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeclineTarget(r)}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                Decline
+              </button>
+            </>
           )}
           <Link
             to={`/reservations/${r.reservationID}`}
@@ -366,6 +378,20 @@ export function ReservationsPage() {
           </>
         }
       />
+
+      {declineTarget && (
+        <DeclineBookingModal
+          reservationID={declineTarget.reservationID}
+          summaryLabel={`${declineTarget.clientName} · ${declineTarget.brandName} ${declineTarget.modelName} (${declineTarget.plate})`}
+          onClose={() => setDeclineTarget(null)}
+          onDeclined={() => {
+            const declinedId = declineTarget.reservationID;
+            setDeclineTarget(null);
+            showSuccess(`Reservation #${declinedId} declined`);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

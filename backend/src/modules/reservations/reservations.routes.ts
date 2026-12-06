@@ -10,6 +10,7 @@ import {
   completeRentalSchema,
   createReservationSchema,
   dateChangeDecisionSchema,
+  declineReservationSchema,
   driverBodySchema,
   idParamSchema,
   listReservationsQuerySchema,
@@ -32,6 +33,7 @@ import {
   completeRental,
   confirmReservation,
   createReservation,
+  declineReservation,
   getAvailableCarsForBooking,
   getReservationWorkspace,
   issueInvoice,
@@ -128,6 +130,17 @@ reservationsRouter.post(
   validate({ params: idParamSchema }),
   async (req, res) => {
     const result = await confirmReservation(req.user!.userID, Number(req.params.id));
+    res.json(result);
+  },
+);
+
+reservationsRouter.post(
+  '/:id/decline',
+  requireAdmin(),
+  validate({ params: idParamSchema, body: declineReservationSchema }),
+  async (req, res) => {
+    const { reason } = req.body as { reason: string };
+    const result = await declineReservation(req.user!.userID, Number(req.params.id), reason);
     res.json(result);
   },
 );
