@@ -7,6 +7,7 @@ import { saveMediaFile } from '../uploads/storage.service.js';
 import {
   cancelClientReservationSchema,
   changePasswordSchema,
+  clientBookingQuoteSchema,
   createClientReservationSchema,
   requestDateChangeSchema,
   submitClientVerificationSchema,
@@ -14,6 +15,7 @@ import {
   updateUsernameSchema,
   type CancelClientReservationInput,
   type ChangePasswordInput,
+  type ClientBookingQuoteInput,
   type CreateClientReservationInput,
   type RequestDateChangeInput,
   type SubmitClientVerificationInput,
@@ -26,6 +28,7 @@ import {
   createClientReservation,
   deleteClientPendingVerification,
   getClientAccountOverview,
+  getClientBookingQuote,
   requestClientDateChange,
   submitClientVerification,
   updateClientContact,
@@ -69,6 +72,16 @@ clientAccountRouter.patch('/password', validate({ body: changePasswordSchema }),
   await changeClientPassword(req.client!.clientID, currentPassword, newPassword);
   res.json({ message: 'Password updated successfully' });
 });
+
+clientAccountRouter.post(
+  '/reservations/quote',
+  validate({ body: clientBookingQuoteSchema }),
+  async (req, res) => {
+    const input = req.body as ClientBookingQuoteInput;
+    const quote = await getClientBookingQuote(req.client!.clientID, input);
+    res.json(quote);
+  },
+);
 
 clientAccountRouter.post(
   '/reservations',

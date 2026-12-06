@@ -408,5 +408,17 @@ export async function getPublicCarDetail(carID: number, startDate?: string, endD
     [car.branchID],
   );
 
-  return { car, images, dropoffLocations };
+  const rentalExtras = await listPublicRentalExtras();
+
+  return { car, images, dropoffLocations, rentalExtras };
+}
+
+export async function listPublicRentalExtras() {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT extraID, extraName, pricingType, unitPrice
+     FROM rentalextra
+     WHERE isActive = 1
+     ORDER BY pricingType ASC, extraName ASC`,
+  );
+  return rows;
 }

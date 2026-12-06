@@ -6,6 +6,7 @@ import { pool, withDbSession, withTransaction } from '../../db/pool.js';
 import { ConflictError, NotFoundError, UnauthorizedError, BadRequestError } from '../../errors/AppError.js';
 import type { AuthClient } from '../../middleware/auth.js';
 import type {
+  ClientBookingQuoteInput,
   CreateClientReservationInput,
   RequestDateChangeInput,
   SubmitClientVerificationInput,
@@ -92,7 +93,7 @@ export async function getClientAccountOverview(clientID: number) {
             r.confirmedAt, uconf.username AS confirmedBy,
             r.requestedStartDate, r.requestedEndDate, r.dateChangeStatus,
             r.dateChangeReason, r.dateChangeRequestedAt, r.dateChangeNote,
-            r.totalPrice, r.discountAmount, r.depositAmount,
+            r.totalPrice, r.discountAmount, r.depositAmount, pm.code AS promoCode,
             c.carID, c.plate, c.fuelType, c.transmission,
             b.brandName, mo.modelName, cc.categoryName,
             pb.branchName AS pickupBranch,
@@ -106,6 +107,7 @@ export async function getClientAccountOverview(clientID: number) {
      JOIN carcategory cc ON cc.categoryID = c.categoryID
      JOIN branch pb ON pb.branchID = r.pickupBranchID
      LEFT JOIN dropofflocation dl ON dl.locationID = r.dropoffLocationID
+     LEFT JOIN promocode pm ON pm.promoCodeID = r.promoCodeID
      LEFT JOIN \`user\` uconf ON uconf.userID = r.confirmedByUserID
      LEFT JOIN view_reservationbalance vb ON vb.reservationID = r.reservationID
      WHERE r.clientID = ?
@@ -300,34 +302,323 @@ function normalizeMysqlDateTime(value: string): string {
   return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
-export async function createClientReservation(clientID: number, input: CreateClientReservationInput) {
+function roundCurrency(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export interface ClientQuoteExtraLine {
+  extraID: number;
+  extraName: string;
+  pricingType: 'PerDay' | 'Flat';
+  unitPrice: number;
+  quantity: number;
+  unitAmount: number;
+  lineTotal: number;
+}
+
+export interface ClientQuotePromoStatus {
+  code: string;
+  applied: boolean;
+  description: string | null;
+  discountType: 'Percent' | 'Fixed' | null;
+  discountValue: number | null;
+  promoDiscountAmount: number;
+  error: string | null;
+}
+
+export interface ClientBookingQuoteResult {
+  carID: number;
+  rentalDays: number;
+  dropoffLocationID: number;
+  dropoffLocationName: string;
+  baseRentalTotal: number;
+  loyaltyDiscountPercent: number;
+  loyaltyDiscountAmount: number;
+  appliedDiscountSource: 'Loyalty' | 'Promo' | 'None';
+  appliedDiscountPercent: number;
+  appliedDiscountAmount: number;
+  oneWayFee: number;
+  extras: ClientQuoteExtraLine[];
+  extrasTotal: number;
+  taxAmount: number;
+  subtotal: number;
+  estimatedTotal: number;
+  depositAmount: number;
+  promo: ClientQuotePromoStatus | null;
+}
+
+type SqlExecutor = Pick<typeof pool, 'query'>;
+
+async function computeClientBookingQuote(
+  exec: SqlExecutor,
+  clientID: number,
+  input: ClientBookingQuoteInput,
+): Promise<{
+  quote: ClientBookingQuoteResult;
+  carBranchID: number;
+  startSql: string;
+  endSql: string;
+  mergedExtras: Array<{ extraID: number; quantity: number }>;
+}> {
   const startSql = normalizeMysqlDateTime(input.startDate);
   const endSql = normalizeMysqlDateTime(input.endDate);
 
-  return withTransaction(null, async (conn) => {
-    const [carRows] = await conn.query<RowDataPacket[]>(
-      'SELECT carID, branchID FROM car WHERE carID = ?',
-      [input.carID],
+  if (startSql >= endSql) {
+    throw new BadRequestError('Return date and time must be after pick-up date and time');
+  }
+
+  const [carRows] = await exec.query<RowDataPacket[]>(
+    `SELECT c.carID, c.branchID, c.categoryID, cc.depositAmount
+     FROM car c
+     JOIN carcategory cc ON cc.categoryID = c.categoryID
+     WHERE c.carID = ? AND c.status <> 'Inactive'`,
+    [input.carID],
+  );
+  const car = carRows[0];
+  if (!car) {
+    throw new NotFoundError('Vehicle not found');
+  }
+
+  // Resolve and validate drop-off location cleanly before pricing/creation.
+  let dropoffRow: RowDataPacket | undefined;
+  if (input.dropoffLocationID) {
+    const [dlRows] = await exec.query<RowDataPacket[]>(
+      `SELECT dl.locationID, dl.locationName, dl.branchID, dl.dropoffFee, dl.isActive, br.isActive AS branchActive
+       FROM dropofflocation dl
+       JOIN branch br ON br.branchID = dl.branchID
+       WHERE dl.locationID = ?
+       LIMIT 1`,
+      [input.dropoffLocationID],
     );
-    const car = carRows[0];
-    if (!car) {
-      throw new NotFoundError('Vehicle not found');
+    dropoffRow = dlRows[0];
+    if (!dropoffRow || Number(dropoffRow.isActive) !== 1 || Number(dropoffRow.branchActive) !== 1) {
+      throw new BadRequestError('Selected drop-off location is not available');
+    }
+  } else {
+    const [dlRows] = await exec.query<RowDataPacket[]>(
+      `SELECT dl.locationID, dl.locationName, dl.branchID, dl.dropoffFee
+       FROM dropofflocation dl
+       JOIN branch br ON br.branchID = dl.branchID
+       WHERE dl.isActive = 1 AND br.isActive = 1
+       ORDER BY (dl.branchID = ?) DESC, dl.locationID ASC
+       LIMIT 1`,
+      [car.branchID],
+    );
+    dropoffRow = dlRows[0];
+    if (!dropoffRow) {
+      throw new BadRequestError('No active drop-off location available');
+    }
+  }
+
+  const [pricingRows] = await exec.query<RowDataPacket[]>(
+    `SELECT fn_calculate_price(?, ?, ?) AS baseTotal,
+            fn_loyalty_percent(?) AS loyaltyPercent,
+            GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, ?, ?) / 86400)) AS rentalDays`,
+    [input.carID, startSql, endSql, clientID, startSql, endSql],
+  );
+  const pricing = pricingRows[0];
+  if (!pricing || pricing.baseTotal === null) {
+    throw new BadRequestError('No daily rate defined for this car for the selected period');
+  }
+
+  const baseRentalTotal = roundCurrency(Number(pricing.baseTotal));
+  const rentalDays = Math.max(1, Number(pricing.rentalDays ?? 1));
+  const loyaltyDiscountPercent = roundCurrency(Number(pricing.loyaltyPercent ?? 0));
+  const loyaltyDiscountAmount = Math.min(
+    baseRentalTotal,
+    roundCurrency((baseRentalTotal * loyaltyDiscountPercent) / 100),
+  );
+
+  // Merge duplicate extra selections cleanly and verify each is active.
+  const quantityByExtra = new Map<number, number>();
+  for (const item of input.extras ?? []) {
+    quantityByExtra.set(item.extraID, (quantityByExtra.get(item.extraID) ?? 0) + item.quantity);
+  }
+  const mergedExtras = Array.from(quantityByExtra.entries()).map(([extraID, quantity]) => {
+    if (quantity > 20) {
+      throw new BadRequestError('Maximum quantity per extra is 20');
+    }
+    return { extraID, quantity };
+  });
+
+  const quotedExtras: ClientQuoteExtraLine[] = [];
+  if (mergedExtras.length > 0) {
+    const extraIDs = mergedExtras.map((e) => e.extraID);
+    const [extraRows] = await exec.query<RowDataPacket[]>(
+      `SELECT extraID, extraName, pricingType, unitPrice, isActive
+       FROM rentalextra
+       WHERE extraID IN (${extraIDs.map(() => '?').join(', ')})`,
+      extraIDs,
+    );
+    const extraById = new Map<number, RowDataPacket>();
+    for (const row of extraRows) {
+      extraById.set(Number(row.extraID), row);
     }
 
-    let dropoffLocationID = input.dropoffLocationID;
-    if (!dropoffLocationID) {
-      const [dlRows] = await conn.query<RowDataPacket[]>(
-        `SELECT locationID
-         FROM dropofflocation
-         WHERE isActive = 1
-         ORDER BY (branchID = ?) DESC, locationID ASC
-         LIMIT 1`,
-        [car.branchID],
-      );
-      if (!dlRows[0]) {
-        throw new BadRequestError('No active drop-off location available');
+    for (const reqExtra of mergedExtras) {
+      const dbExtra = extraById.get(reqExtra.extraID);
+      if (!dbExtra || Number(dbExtra.isActive) !== 1) {
+        throw new BadRequestError('One or more selected rental extras are not available');
       }
-      dropoffLocationID = Number(dlRows[0].locationID);
+      const pricingType = dbExtra.pricingType === 'Flat' ? 'Flat' : 'PerDay';
+      const unitPrice = roundCurrency(Number(dbExtra.unitPrice));
+      const unitAmount = pricingType === 'PerDay' ? roundCurrency(unitPrice * rentalDays) : unitPrice;
+      const lineTotal = roundCurrency(unitAmount * reqExtra.quantity);
+      quotedExtras.push({
+        extraID: reqExtra.extraID,
+        extraName: String(dbExtra.extraName),
+        pricingType,
+        unitPrice,
+        quantity: reqExtra.quantity,
+        unitAmount,
+        lineTotal,
+      });
+    }
+  }
+
+  const extrasTotal = roundCurrency(quotedExtras.reduce((sum, item) => sum + item.lineTotal, 0));
+
+  // Evaluate promo code using the exact rules enforced by sp_apply_promo.
+  let promoStatus: ClientQuotePromoStatus | null = null;
+  let appliedDiscountSource: 'Loyalty' | 'Promo' | 'None' =
+    loyaltyDiscountAmount > 0 ? 'Loyalty' : 'None';
+  let appliedDiscountPercent = loyaltyDiscountAmount > 0 ? loyaltyDiscountPercent : 0;
+  let appliedDiscountAmount = loyaltyDiscountAmount;
+
+  if (input.promoCode) {
+    const code = input.promoCode.trim().toUpperCase();
+    const [promoRows] = await exec.query<RowDataPacket[]>(
+      `SELECT promoCodeID, code, description, discountType, discountValue,
+              minDays, maxUses, categoryID, isActive,
+              (CURDATE() BETWEEN validFrom AND validTo) AS isWithinDates,
+              (SELECT COUNT(*) FROM reservation r WHERE r.promoCodeID = promocode.promoCodeID AND r.status <> 'Cancelled') AS usedCount
+       FROM promocode
+       WHERE UPPER(code) = ?
+       LIMIT 1`,
+      [code],
+    );
+    const promo = promoRows[0];
+    let error: string | null = null;
+    let promoDiscountAmount = 0;
+
+    if (!promo || Number(promo.isActive) !== 1) {
+      error = `Promo code "${code}" is invalid or inactive`;
+    } else if (Number(promo.isWithinDates) !== 1) {
+      error = `Promo code "${code}" has expired or is not active yet`;
+    } else if (rentalDays < Number(promo.minDays)) {
+      error = `Promo code "${code}" requires at least ${promo.minDays} rental day(s)`;
+    } else if (promo.categoryID !== null && Number(promo.categoryID) !== Number(car.categoryID)) {
+      error = `Promo code "${code}" is not valid for this vehicle category`;
+    } else if (promo.maxUses !== null && Number(promo.usedCount) >= Number(promo.maxUses)) {
+      error = `Promo code "${code}" has reached its usage limit`;
+    } else {
+      const val = Number(promo.discountValue);
+      promoDiscountAmount =
+        promo.discountType === 'Percent'
+          ? roundCurrency((baseRentalTotal * val) / 100)
+          : Math.min(roundCurrency(val), baseRentalTotal);
+
+      if (promoDiscountAmount <= loyaltyDiscountAmount) {
+        error = `Your ${loyaltyDiscountPercent}% loyalty discount (€${loyaltyDiscountAmount.toFixed(2)}) is already equal to or better than this promo code (€${promoDiscountAmount.toFixed(2)})`;
+      } else {
+        appliedDiscountSource = 'Promo';
+        appliedDiscountPercent = promo.discountType === 'Percent' ? roundCurrency(val) : 0;
+        appliedDiscountAmount = promoDiscountAmount;
+      }
+    }
+
+    promoStatus = {
+      code: promo ? String(promo.code) : code,
+      applied: error === null,
+      description: promo?.description ? String(promo.description) : null,
+      discountType: promo ? (promo.discountType as 'Percent' | 'Fixed') : null,
+      discountValue: promo ? roundCurrency(Number(promo.discountValue)) : null,
+      promoDiscountAmount,
+      error,
+    };
+  }
+
+  const dropoffBranchID = Number(dropoffRow.branchID);
+  const rawDropoffFee = roundCurrency(Number(dropoffRow.dropoffFee ?? 0));
+  const oneWayFee = dropoffBranchID !== Number(car.branchID) && rawDropoffFee > 0 ? rawDropoffFee : 0;
+
+  // Compute tax matching view_reservationbalance per-category rules.
+  const [taxRows] = await exec.query<RowDataPacket[]>(
+    `SELECT appliesTo, ratePercent
+     FROM taxrule
+     WHERE appliesTo IN ('Rental', 'OneWay', 'Extra')`,
+  );
+  const taxRates = new Map<string, number>();
+  for (const row of taxRows) {
+    taxRates.set(String(row.appliesTo), Number(row.ratePercent ?? 0));
+  }
+  const rentalRate = taxRates.get('Rental') ?? 0;
+  const oneWayRate = taxRates.get('OneWay') ?? 0;
+  const extraRate = taxRates.get('Extra') ?? 0;
+
+  const rentalTax =
+    roundCurrency((baseRentalTotal * rentalRate) / 100) -
+    roundCurrency((appliedDiscountAmount * rentalRate) / 100);
+  const oneWayTax = roundCurrency((oneWayFee * oneWayRate) / 100);
+  const extrasTax = quotedExtras.reduce(
+    (sum, item) => roundCurrency(sum + roundCurrency((item.lineTotal * extraRate) / 100)),
+    0,
+  );
+  const taxAmount = roundCurrency(rentalTax + oneWayTax + extrasTax);
+
+  const rentalAfterDiscount = roundCurrency(baseRentalTotal - appliedDiscountAmount);
+  const subtotal = roundCurrency(rentalAfterDiscount + oneWayFee + extrasTotal);
+  const estimatedTotal = roundCurrency(subtotal + taxAmount);
+  const depositAmount = roundCurrency(Number(car.depositAmount ?? 0));
+
+  return {
+    quote: {
+      carID: input.carID,
+      rentalDays,
+      dropoffLocationID: Number(dropoffRow.locationID),
+      dropoffLocationName: String(dropoffRow.locationName),
+      baseRentalTotal,
+      loyaltyDiscountPercent,
+      loyaltyDiscountAmount,
+      appliedDiscountSource,
+      appliedDiscountPercent,
+      appliedDiscountAmount,
+      oneWayFee,
+      extras: quotedExtras,
+      extrasTotal,
+      taxAmount,
+      subtotal,
+      estimatedTotal,
+      depositAmount,
+      promo: promoStatus,
+    },
+    carBranchID: Number(car.branchID),
+    startSql,
+    endSql,
+    mergedExtras,
+  };
+}
+
+export async function getClientBookingQuote(
+  clientID: number,
+  input: ClientBookingQuoteInput,
+): Promise<ClientBookingQuoteResult> {
+  const { quote } = await computeClientBookingQuote(pool, clientID, input);
+  return quote;
+}
+
+export async function createClientReservation(clientID: number, input: CreateClientReservationInput) {
+  return withDbSession(null, async (conn) => {
+    // Pre-validate dates, car, drop-off location, extras, and promo code BEFORE sp_create_reservation
+    // commits the new reservation row, so invalid promo codes or extras never leave an orphan booking.
+    const { quote, carBranchID, startSql, endSql, mergedExtras } = await computeClientBookingQuote(
+      conn,
+      clientID,
+      input,
+    );
+
+    if (input.promoCode && quote.promo && !quote.promo.applied) {
+      throw new BadRequestError(quote.promo.error ?? 'Promo code could not be applied');
     }
 
     await conn.query('CALL sp_create_reservation(?, ?, ?, ?, ?, ?, @p_reservationID)', [
@@ -335,11 +626,26 @@ export async function createClientReservation(clientID: number, input: CreateCli
       input.carID,
       startSql,
       endSql,
-      car.branchID,
-      dropoffLocationID,
+      carBranchID,
+      quote.dropoffLocationID,
     ]);
     const [[outRow]] = await conn.query<RowDataPacket[]>('SELECT @p_reservationID AS reservationID');
-    return { reservationID: Number(outRow?.reservationID) };
+    const reservationID = Number(outRow?.reservationID);
+
+    if (quote.promo?.applied) {
+      await conn.query('CALL sp_apply_promo(?, ?)', [reservationID, quote.promo.code]);
+    }
+
+    for (const extra of mergedExtras) {
+      await conn.query('CALL sp_add_extra(?, ?, ?)', [reservationID, extra.extraID, extra.quantity]);
+    }
+
+    return {
+      reservationID,
+      estimatedTotal: quote.estimatedTotal,
+      appliedDiscountAmount: quote.appliedDiscountAmount,
+      extrasTotal: quote.extrasTotal,
+    };
   });
 }
 

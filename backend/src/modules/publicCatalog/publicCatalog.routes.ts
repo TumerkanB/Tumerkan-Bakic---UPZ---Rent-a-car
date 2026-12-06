@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
 import { listBranches, listCategories } from '../fleet/fleet.service.js';
 import { publicCarsSearchSchema, type PublicCarsSearchQuery } from './publicCatalog.schema.js';
-import { getAllGeo, getPublicCarDetail, getPublicFilterOptions, getPublicLocations, searchPublicCars } from './publicCatalog.service.js';
+import { getAllGeo, getPublicCarDetail, getPublicFilterOptions, getPublicLocations, listPublicRentalExtras, searchPublicCars } from './publicCatalog.service.js';
 
 export const publicCatalogRouter = Router();
 
@@ -47,4 +47,9 @@ publicCatalogRouter.get('/branches', async (_req, res) => {
 publicCatalogRouter.get('/categories', async (_req, res) => {
   const categories = await listCategories();
   res.json({ items: categories });
+});
+
+publicCatalogRouter.get('/extras', async (_req, res) => {
+  const extras = await listPublicRentalExtras();
+  res.json({ items: extras });
 });

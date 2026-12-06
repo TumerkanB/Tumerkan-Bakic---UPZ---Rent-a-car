@@ -175,10 +175,64 @@ export interface PublicCarDetail extends PublicCarItem {
   branchPhone: string | null;
 }
 
+export interface PublicRentalExtra {
+  extraID: number;
+  extraName: string;
+  pricingType: 'PerDay' | 'Flat';
+  unitPrice: number;
+}
+
 export interface PublicCarDetailResponse {
   car: PublicCarDetail;
   images: PublicCarImage[];
   dropoffLocations: PublicDropoffLocation[];
+  rentalExtras: PublicRentalExtra[];
+}
+
+export interface BookingExtraSelection {
+  extraID: number;
+  quantity: number;
+}
+
+export interface ClientQuoteExtraLine {
+  extraID: number;
+  extraName: string;
+  pricingType: 'PerDay' | 'Flat';
+  unitPrice: number;
+  quantity: number;
+  unitAmount: number;
+  lineTotal: number;
+}
+
+export interface ClientQuotePromoStatus {
+  code: string;
+  applied: boolean;
+  description: string | null;
+  discountType: 'Percent' | 'Fixed' | null;
+  discountValue: number | null;
+  promoDiscountAmount: number;
+  error: string | null;
+}
+
+export interface ClientBookingQuoteResponse {
+  carID: number;
+  rentalDays: number;
+  dropoffLocationID: number;
+  dropoffLocationName: string;
+  baseRentalTotal: number;
+  loyaltyDiscountPercent: number;
+  loyaltyDiscountAmount: number;
+  appliedDiscountSource: 'Loyalty' | 'Promo' | 'None';
+  appliedDiscountPercent: number;
+  appliedDiscountAmount: number;
+  oneWayFee: number;
+  extras: ClientQuoteExtraLine[];
+  extrasTotal: number;
+  taxAmount: number;
+  subtotal: number;
+  estimatedTotal: number;
+  depositAmount: number;
+  promo: ClientQuotePromoStatus | null;
 }
 
 export function fetchPublicCarDetail(
@@ -191,14 +245,33 @@ export function fetchPublicCarDetail(
   });
 }
 
+export function fetchClientBookingQuote(body: {
+  carID: number;
+  startDate: string;
+  endDate: string;
+  dropoffLocationID?: number;
+  promoCode?: string;
+  extras?: BookingExtraSelection[];
+}): Promise<ClientBookingQuoteResponse> {
+  return apiRequest<ClientBookingQuoteResponse>('/client/account/reservations/quote', {
+    method: 'POST',
+    body,
+  });
+}
+
 export function createClientReservation(body: {
   carID: number;
   startDate: string;
   endDate: string;
   dropoffLocationID?: number;
-}): Promise<{ reservationID: number }> {
-  return apiRequest<{ reservationID: number }>('/client/account/reservations', {
-    method: 'POST',
-    body,
-  });
+  promoCode?: string;
+  extras?: BookingExtraSelection[];
+}): Promise<{ reservationID: number; estimatedTotal?: number; appliedDiscountAmount?: number; extrasTotal?: number }> {
+  return apiRequest<{ reservationID: number; estimatedTotal?: number; appliedDiscountAmount?: number; extrasTotal?: number }>(
+    '/client/account/reservations',
+    {
+      method: 'POST',
+      body,
+    },
+  );
 }

@@ -9,13 +9,16 @@ import {
   Fuel,
   Gauge,
   MapPin,
+  Minus,
   Palette,
+  Percent,
   Phone,
+  Plus,
   Shield,
   Tag,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
@@ -28,7 +31,10 @@ import { fetchGeo, type GeoCountry } from '../auth/clientAuthApi';
 import { useClientAuth } from '../auth/ClientAuthContext';
 import {
   createClientReservation,
+  fetchClientBookingQuote,
   fetchPublicCarDetail,
+  type BookingExtraSelection,
+  type ClientBookingQuoteResponse,
   type PublicCarDetailResponse,
 } from './catalogApi';
 
@@ -60,14 +66,29 @@ export function CarDetailModal({
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
   const [dropoffLocationID, setDropoffLocationID] = useState('');
+  const [extraQuantities, setExtraQuantities] = useState<Record<number, number>>({});
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState('');
+  const [quote, setQuote] = useState<ClientBookingQuoteResponse | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [reserving, setReserving] = useState(false);
   const [reserveError, setReserveError] = useState<string | null>(null);
   const [createdReservationId, setCreatedReservationId] = useState<number | null>(null);
+  const loadedCarIdRef = useRef<number | null>(null);
 
   const [verifications, setVerifications] = useState<AccountVerification[]>(externalVerifications ?? []);
   const [countries, setCountries] = useState<GeoCountry[]>(externalCountries ?? []);
   const [loadingVerif, setLoadingVerif] = useState(false);
   const [showRequestForm, setShowRequestForm] = useState(false);
+
+  const selectedExtras = useMemo<BookingExtraSelection[]>(
+    () =>
+      Object.entries(extraQuantities)
+        .filter(([, qty]) => qty > 0)
+        .map(([id, quantity]) => ({ extraID: Number(id), quantity })),
+    [extraQuantities],
+  );
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -78,24 +99,91 @@ export function CarDetailModal({
   }, [onClose]);
 
   useEffect(() => {
-    setLoading(true);
-    setLoadError(null);
-    setActiveImgIdx(0);
-    setCreatedReservationId(null);
-    setReserveError(null);
+    let active = true;
+    const isNewCar = loadedCarIdRef.current !== carID;
+    if (isNewCar) {
+      loadedCarIdRef.current = carID;
+      setLoading(true);
+      setLoadError(null);
+      setActiveImgIdx(0);
+      setCreatedReservationId(null);
+      setReserveError(null);
+      setExtraQuantities({});
+      setPromoInput('');
+      setAppliedPromoCode('');
+      setQuote(null);
+      setQuoteError(null);
+    }
 
     fetchPublicCarDetail(carID, startDate || undefined, endDate || undefined)
       .then((res) => {
+        if (!active) return;
         setDetail(res);
-        if (res.dropoffLocations[0]) {
-          setDropoffLocationID(String(res.dropoffLocations[0].dropoffLocationID));
-        }
+        setDropoffLocationID((prev) => {
+          if (prev && res.dropoffLocations.some((d) => String(d.dropoffLocationID) === prev)) {
+            return prev;
+          }
+          return res.dropoffLocations[0] ? String(res.dropoffLocations[0].dropoffLocationID) : '';
+        });
       })
       .catch((err) => {
-        setLoadError(err instanceof ApiError ? err.message : 'Unable to load vehicle details');
+        if (!active) return;
+        if (isNewCar) {
+          setLoadError(err instanceof ApiError ? err.message : 'Unable to load vehicle details');
+        }
       })
-      .finally(() => setLoading(false));
-  }, [carID]);
+      .finally(() => {
+        if (active && isNewCar) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [carID, startDate, endDate]);
+
+  useEffect(() => {
+    if (!client || !startDate || !endDate) {
+      setQuote(null);
+      setQuoteError(null);
+      return;
+    }
+    if (new Date(endDate).getTime() <= new Date(startDate).getTime()) {
+      setQuote(null);
+      setQuoteError('Return date and time must be after pick-up date and time');
+      return;
+    }
+
+    let active = true;
+    setQuoteLoading(true);
+    setQuoteError(null);
+
+    const timer = window.setTimeout(() => {
+      fetchClientBookingQuote({
+        carID,
+        startDate,
+        endDate,
+        dropoffLocationID: dropoffLocationID ? Number(dropoffLocationID) : undefined,
+        promoCode: appliedPromoCode || undefined,
+        extras: selectedExtras,
+      })
+        .then((res) => {
+          if (!active) return;
+          setQuote(res);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setQuoteError(err instanceof ApiError ? err.message : 'Unable to calculate live quote');
+        })
+        .finally(() => {
+          if (active) setQuoteLoading(false);
+        });
+    }, 150);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [client?.clientID, carID, startDate, endDate, dropoffLocationID, appliedPromoCode, selectedExtras]);
 
   useEffect(() => {
     if (externalVerifications) setVerifications(externalVerifications);
@@ -134,9 +222,38 @@ export function CarDetailModal({
 
   const licenceStatus = getLicenceVerificationStatus(verifications, endDate);
 
+  function adjustExtraQuantity(extraID: number, delta: number) {
+    setExtraQuantities((prev) => {
+      const nextQty = Math.max(0, Math.min(20, (prev[extraID] ?? 0) + delta));
+      const copy = { ...prev };
+      if (nextQty === 0) {
+        delete copy[extraID];
+      } else {
+        copy[extraID] = nextQty;
+      }
+      return copy;
+    });
+  }
+
+  function handleApplyPromo() {
+    const normalized = promoInput.trim().toUpperCase();
+    setPromoInput(normalized);
+    setAppliedPromoCode(normalized);
+  }
+
+  function handleClearPromo() {
+    setPromoInput('');
+    setAppliedPromoCode('');
+  }
+
   async function handleReserve() {
     if (!startDate || !endDate) {
       setReserveError('Please choose both pick-up and return date/time.');
+      return;
+    }
+    const pendingPromo = (appliedPromoCode || promoInput).trim().toUpperCase();
+    if (appliedPromoCode && quote?.promo && !quote.promo.applied) {
+      setReserveError(quote.promo.error ?? 'Remove or fix the invalid promo code before reserving.');
       return;
     }
     setReserving(true);
@@ -147,6 +264,8 @@ export function CarDetailModal({
         startDate,
         endDate,
         dropoffLocationID: dropoffLocationID ? Number(dropoffLocationID) : undefined,
+        promoCode: pendingPromo || undefined,
+        extras: selectedExtras.length > 0 ? selectedExtras : undefined,
       });
       setCreatedReservationId(res.reservationID);
     } catch (err) {
@@ -159,6 +278,56 @@ export function CarDetailModal({
   const images = detail?.images ?? [];
   const activeImage = images[activeImgIdx] ?? images[0];
   const car = detail?.car;
+  const rentalExtras = detail?.rentalExtras ?? [];
+
+  const fallbackRentalDays = (() => {
+    if (!startDate || !endDate) return 1;
+    const diffMs = new Date(endDate).getTime() - new Date(startDate).getTime();
+    if (!Number.isFinite(diffMs) || diffMs <= 0) return 1;
+    return Math.max(1, Math.ceil(diffMs / 86_400_000));
+  })();
+  const selectedDropoff = detail?.dropoffLocations.find(
+    (d) => String(d.dropoffLocationID) === dropoffLocationID,
+  );
+  const fallbackOneWayFee =
+    car && selectedDropoff && selectedDropoff.branchID !== car.branchID
+      ? Number(selectedDropoff.dropoffFee ?? 0)
+      : 0;
+  const fallbackExtrasLines = rentalExtras
+    .map((ex) => {
+      const qty = extraQuantities[ex.extraID] ?? 0;
+      if (qty <= 0) return null;
+      const unitAmount =
+        ex.pricingType === 'PerDay' ? Number(ex.unitPrice) * fallbackRentalDays : Number(ex.unitPrice);
+      return {
+        extraID: ex.extraID,
+        extraName: ex.extraName,
+        pricingType: ex.pricingType,
+        unitPrice: Number(ex.unitPrice),
+        quantity: qty,
+        unitAmount: Math.round(unitAmount * 100) / 100,
+        lineTotal: Math.round(unitAmount * qty * 100) / 100,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const fallbackExtrasTotal =
+    Math.round(fallbackExtrasLines.reduce((sum, item) => sum + item.lineTotal, 0) * 100) / 100;
+  const fallbackBaseRental =
+    car?.periodTotalPrice !== null && car?.periodTotalPrice !== undefined
+      ? Number(car.periodTotalPrice)
+      : null;
+  const fallbackEstimatedTotal =
+    fallbackBaseRental !== null
+      ? Math.round((fallbackBaseRental + fallbackOneWayFee + fallbackExtrasTotal) * 100) / 100
+      : null;
+
+  const displayRentalDays = quote?.rentalDays ?? fallbackRentalDays;
+  const displayBaseRental = quote?.baseRentalTotal ?? fallbackBaseRental;
+  const displayOneWayFee = quote?.oneWayFee ?? fallbackOneWayFee;
+  const displayExtrasLines = quote?.extras ?? fallbackExtrasLines;
+  const displayExtrasTotal = quote?.extrasTotal ?? fallbackExtrasTotal;
+  const displayEstimatedTotal = quote?.estimatedTotal ?? fallbackEstimatedTotal;
+  const displayDeposit = quote?.depositAmount ?? (car ? Number(car.depositAmount) : 0);
 
   return (
     <div
@@ -333,11 +502,13 @@ export function CarDetailModal({
                         <span className="text-sm font-normal text-slate-500"> / day</span>
                       </div>
                     </div>
-                    {car.periodTotalPrice !== null && (
+                    {displayEstimatedTotal !== null && (
                       <div className="text-right">
-                        <div className="text-xs text-slate-500">Estimated total</div>
+                        <div className="text-xs text-slate-500">
+                          {quoteLoading ? 'Updating total...' : 'Estimated total'}
+                        </div>
                         <div className="text-lg font-semibold text-blue-700">
-                          €{Number(car.periodTotalPrice).toFixed(2)}
+                          €{displayEstimatedTotal.toFixed(2)}
                         </div>
                       </div>
                     )}
@@ -387,6 +558,200 @@ export function CarDetailModal({
                         ))}
                       </select>
                     </div>
+
+                    {rentalExtras.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-medium text-slate-700">
+                            Optional extras &amp; add-ons
+                          </label>
+                          <span className="text-[11px] text-slate-500">
+                            {displayExtrasTotal > 0
+                              ? `+€${displayExtrasTotal.toFixed(2)} (${displayRentalDays}d)`
+                              : `${displayRentalDays} day${displayRentalDays === 1 ? '' : 's'}`}
+                          </span>
+                        </div>
+                        <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
+                          {rentalExtras.map((extra) => {
+                            const qty = extraQuantities[extra.extraID] ?? 0;
+                            const unitRate = Number(extra.unitPrice);
+                            const periodUnit =
+                              extra.pricingType === 'PerDay' ? unitRate * displayRentalDays : unitRate;
+                            const lineCost = Math.round(periodUnit * qty * 100) / 100;
+                            return (
+                              <div
+                                key={extra.extraID}
+                                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                                  qty > 0
+                                    ? 'border-blue-300 bg-blue-50/70'
+                                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => adjustExtraQuantity(extra.extraID, qty > 0 ? -qty : 1)}
+                                  className="min-w-0 flex-1 text-left"
+                                >
+                                  <div className="truncate font-medium text-slate-800">{extra.extraName}</div>
+                                  <div className="text-[11px] text-slate-500">
+                                    €{unitRate.toFixed(2)} {extra.pricingType === 'PerDay' ? '/ day' : 'flat'}
+                                    {qty > 0 ? ` · +€${lineCost.toFixed(2)}` : ''}
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    aria-label={`Decrease ${extra.extraName}`}
+                                    disabled={qty === 0}
+                                    onClick={() => adjustExtraQuantity(extra.extraID, -1)}
+                                    className="flex h-6 w-6 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="w-5 text-center font-semibold text-slate-800">{qty}</span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase ${extra.extraName}`}
+                                    disabled={qty >= 20}
+                                    onClick={() => adjustExtraQuantity(extra.extraID, 1)}
+                                    className="flex h-6 w-6 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5 pt-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <Percent className="h-3.5 w-3.5 text-slate-400" />
+                        Promo code
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={promoInput}
+                          onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyPromo();
+                            }
+                          }}
+                          placeholder="Enter promo code"
+                          maxLength={30}
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs uppercase placeholder:normal-case"
+                        />
+                        {appliedPromoCode && (
+                          <button
+                            type="button"
+                            onClick={handleClearPromo}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            Clear
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!promoInput.trim() || !client}
+                          onClick={handleApplyPromo}
+                          className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-45"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                      {!client && (
+                        <p className="text-[11px] text-slate-500">
+                          Sign in to validate promo codes and apply loyalty tier discounts.
+                        </p>
+                      )}
+                      {client && quote?.promo && (
+                        <div
+                          className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
+                            quote.promo.applied
+                              ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border border-amber-200 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {quote.promo.applied ? (
+                            <span className="font-medium">
+                              {quote.promo.code} applied (-€{quote.promo.promoDiscountAmount.toFixed(2)})
+                              {quote.promo.description ? ` · ${quote.promo.description}` : ''}
+                            </span>
+                          ) : (
+                            <span>{quote.promo.error}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {quoteError && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                        {quoteError}
+                      </div>
+                    )}
+
+                    {displayBaseRental !== null && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
+                        <div className="flex justify-between text-slate-700">
+                          <span>
+                            Base rental ({displayRentalDays} day{displayRentalDays === 1 ? '' : 's'})
+                          </span>
+                          <span className="font-medium">€{displayBaseRental.toFixed(2)}</span>
+                        </div>
+
+                        {quote && quote.appliedDiscountAmount > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>
+                              {quote.appliedDiscountSource === 'Promo'
+                                ? `Promo (${quote.promo?.code ?? appliedPromoCode})`
+                                : `Loyalty discount (${quote.loyaltyDiscountPercent}%)`}
+                            </span>
+                            <span className="font-medium">-€{quote.appliedDiscountAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+
+                        {displayOneWayFee > 0 && (
+                          <div className="flex justify-between text-slate-700">
+                            <span>One-way drop-off fee</span>
+                            <span className="font-medium">+€{displayOneWayFee.toFixed(2)}</span>
+                          </div>
+                        )}
+
+                        {displayExtrasLines.map((line) => (
+                          <div key={line.extraID} className="flex justify-between text-slate-700">
+                            <span>
+                              {line.extraName}
+                              {line.quantity > 1 ? ` × ${line.quantity}` : ''}
+                            </span>
+                            <span className="font-medium">+€{line.lineTotal.toFixed(2)}</span>
+                          </div>
+                        ))}
+
+                        {quote && quote.taxAmount > 0 && (
+                          <div className="flex justify-between text-slate-700">
+                            <span>Estimated tax</span>
+                            <span className="font-medium">+€{quote.taxAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+
+                        <div className="border-t border-slate-200 pt-1.5 flex justify-between font-semibold text-slate-900">
+                          <span>Estimated total</span>
+                          <span>€{(displayEstimatedTotal ?? displayBaseRental).toFixed(2)}</span>
+                        </div>
+
+                        {displayDeposit > 0 && (
+                          <div className="flex justify-between text-[11px] text-slate-500">
+                            <span>Refundable security deposit</span>
+                            <span>€{displayDeposit.toFixed(2)} (at pick-up)</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {client && (
