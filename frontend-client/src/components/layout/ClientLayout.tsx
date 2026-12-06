@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { ROUTES } from '../../config/constants';
 import { env } from '../../config/env';
 import { useClientAuth } from '../../features/auth/ClientAuthContext';
+import { ClientNotificationsBell } from './ClientNotificationsBell';
 
 export function ClientLayout() {
   const { client, logout } = useClientAuth();
@@ -45,6 +46,7 @@ export function ClientLayout() {
 
             {client ? (
               <div className="flex items-center gap-3">
+                <ClientNotificationsBell />
                 <NavLink
                   to={ROUTES.ACCOUNT}
                   className={({ isActive }) =>

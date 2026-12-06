@@ -79,6 +79,19 @@ export function AccountPage() {
       ? initialTab
       : 'profile',
   );
+
+  useEffect(() => {
+    const nextTab = searchParams.get('tab');
+    if (
+      nextTab === 'profile' ||
+      nextTab === 'reservations' ||
+      nextTab === 'documents' ||
+      nextTab === 'security' ||
+      nextTab === 'settings'
+    ) {
+      setTab(nextTab);
+    }
+  }, [searchParams]);
   const [data, setData] = useState<AccountOverviewResponse | null>(null);
   const [geo, setGeo] = useState<GeoResponse | null>(null);
   const [loadingData, setLoadingData] = useState(true);

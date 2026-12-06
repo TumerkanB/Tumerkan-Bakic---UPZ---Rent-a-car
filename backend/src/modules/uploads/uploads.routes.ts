@@ -2,10 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { BadRequestError } from '../../errors/AppError.js';
 import { authenticate } from '../../middleware/auth.js';
+import { createUploadLimiter } from '../../middleware/rateLimit.js';
 import { saveMediaFile, type UploadFolder } from './storage.service.js';
 
 export const uploadsRouter = Router();
-uploadsRouter.use(authenticate);
+uploadsRouter.use(authenticate, createUploadLimiter(60));
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 

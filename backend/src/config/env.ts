@@ -36,6 +36,8 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().min(1).default('RentACar <no-reply@rentacar.local>'),
+
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 }).superRefine((val, ctx) => {
   if (val.STORAGE_DRIVER === 'r2') {
     const required: (keyof typeof val)[] = [
@@ -118,4 +120,5 @@ export const env = Object.freeze({
     pass: data.SMTP_PASS ?? '',
     from: data.SMTP_FROM.trim(),
   }),
+  trustProxy: data.TRUST_PROXY,
 });

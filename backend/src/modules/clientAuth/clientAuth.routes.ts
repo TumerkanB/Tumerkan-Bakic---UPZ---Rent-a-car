@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { authenticateClient } from '../../middleware/auth.js';
-import { createPasswordResetLimiter } from '../../middleware/rateLimit.js';
+import {
+  createAvailabilityCheckLimiter,
+  createLoginLimiter,
+  createPasswordResetLimiter,
+  createRegistrationLimiter,
+} from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import {
   requestPasswordReset,
@@ -23,10 +28,14 @@ import { checkClientAvailability, loginClient, registerClient } from './clientAu
 
 export const clientAuthRouter = Router();
 
+const clientLoginLimiter = createLoginLimiter();
+const clientRegisterLimiter = createRegistrationLimiter();
+const clientAvailabilityLimiter = createAvailabilityCheckLimiter();
 const clientPasswordResetLimiter = createPasswordResetLimiter();
 
 clientAuthRouter.get(
   '/check-availability',
+  clientAvailabilityLimiter,
   validate({ query: checkAvailabilityQuerySchema }),
   async (req, res) => {
     const query = req.query as { email?: string; phone?: string; username?: string };
@@ -35,17 +44,22 @@ clientAuthRouter.get(
   },
 );
 
-clientAuthRouter.post('/login', validate({ body: clientLoginSchema }), async (req, res) => {
+clientAuthRouter.post('/login', clientLoginLimiter, validate({ body: clientLoginSchema }), async (req, res) => {
   const { username, password } = req.body as ClientLoginInput;
   const result = await loginClient(username, password);
   res.json(result);
 });
 
-clientAuthRouter.post('/register', validate({ body: clientRegisterSchema }), async (req, res) => {
-  const input = req.body as ClientRegisterInput;
-  const result = await registerClient(input);
-  res.status(201).json(result);
-});
+clientAuthRouter.post(
+  '/register',
+  clientRegisterLimiter,
+  validate({ body: clientRegisterSchema }),
+  async (req, res) => {
+    const input = req.body as ClientRegisterInput;
+    const result = await registerClient(input);
+    res.status(201).json(result);
+  },
+);
 
 clientAuthRouter.post(
   '/forgot-password',

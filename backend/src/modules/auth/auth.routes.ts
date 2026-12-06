@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { authenticate } from '../../middleware/auth.js';
-import { createPasswordResetLimiter } from '../../middleware/rateLimit.js';
+import { createLoginLimiter, createPasswordResetLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import {
   changeStaffPasswordSchema,
@@ -26,14 +25,7 @@ import {
 export const authRouter = Router();
 
 const passwordResetLimiter = createPasswordResetLimiter();
-
-const loginRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMITED', message: 'Too many login attempts, please try again later' } },
-});
+const loginRateLimiter = createLoginLimiter();
 
 authRouter.post('/login', loginRateLimiter, validate({ body: loginBodySchema }), async (req, res) => {
   const { username, password } = req.body as LoginInput;

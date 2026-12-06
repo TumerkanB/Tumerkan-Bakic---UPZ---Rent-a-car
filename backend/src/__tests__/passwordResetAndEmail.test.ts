@@ -49,7 +49,7 @@ test('HTTP integration: client & staff password resets, email preferences, and t
 
   let tempClientId: number | null = null;
   let tempStaffId: number | null = null;
-  let tempVerificationId: number | null = null;
+  const createdVerificationIds: number[] = [];
   const createdReservationIds: number[] = [];
 
   t.after(async () => {
@@ -57,8 +57,8 @@ test('HTTP integration: client & staff password resets, email preferences, and t
       await pool.execute('DELETE FROM reservationcharge WHERE reservationID = ?', [rid]).catch(() => undefined);
       await pool.execute('DELETE FROM reservation WHERE reservationID = ?', [rid]).catch(() => undefined);
     }
-    if (tempVerificationId !== null) {
-      await pool.execute('DELETE FROM verification WHERE verificationID = ?', [tempVerificationId]).catch(() => undefined);
+    for (const vid of createdVerificationIds) {
+      await pool.execute('DELETE FROM verification WHERE verificationID = ?', [vid]).catch(() => undefined);
     }
     if (tempClientId !== null) {
       await pool
@@ -273,8 +273,28 @@ test('HTTP integration: client & staff password resets, email preferences, and t
   });
   assert.equal(newStaffLogin.status, 200);
 
-  // 4. Booking creation, confirmation, decline, date-change, and verification transactional emails
-  const futureYear = new Date().getUTCFullYear() + 2;
+  // 4. Verify driving licence FIRST (also tests verification_approved email), then create/confirm/decline bookings
+  const [dlInsert] = await pool.execute<ResultSetHeader>(
+    `INSERT INTO verification (clientID, documentID, documentCountryID, documentType, issueDate, expiryDate, isVerified)
+     VALUES (?, ?, ?, 'DrivingLicence', '2018-01-01', '2035-01-01', 0)`,
+    [tempClientId, `DL-TEST-${suffix}`, countryRows[0].countryID],
+  );
+  const dlVerificationId = dlInsert.insertId;
+  createdVerificationIds.push(dlVerificationId);
+
+  const approveVerRes = await fetch(`${baseUrl}/clients/documents/${dlVerificationId}/approve`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(approveVerRes.status, 200);
+
+  const baseTimeMs = Date.now() + 120 * 24 * 60 * 60 * 1000;
+  const start1 = new Date(baseTimeMs);
+  start1.setUTCHours(10, 0, 0, 0);
+  const end1 = new Date(start1.getTime() + 3 * 24 * 60 * 60 * 1000);
+  const dcStart = new Date(start1.getTime() + 24 * 60 * 60 * 1000);
+  const dcEnd = new Date(end1.getTime() + 24 * 60 * 60 * 1000);
+
   const resCreate1 = await fetch(`${baseUrl}/client/account/reservations`, {
     method: 'POST',
     headers: {
@@ -283,11 +303,11 @@ test('HTTP integration: client & staff password resets, email preferences, and t
     },
     body: JSON.stringify({
       carID: carRows[0].carID,
-      startDate: `${futureYear}-08-01 10:00:00`,
-      endDate: `${futureYear}-08-04 10:00:00`,
+      startDate: start1.toISOString().slice(0, 19),
+      endDate: end1.toISOString().slice(0, 19),
     }),
   });
-  assert.equal(resCreate1.status, 201);
+  assert.equal(resCreate1.status, 201, await resCreate1.clone().text());
   const res1Json = (await resCreate1.json()) as { reservationID: number };
   createdReservationIds.push(res1Json.reservationID);
 
@@ -299,12 +319,12 @@ test('HTTP integration: client & staff password resets, email preferences, and t
       Authorization: `Bearer ${clientToken}`,
     },
     body: JSON.stringify({
-      startDate: `${futureYear}-08-02 10:00:00`,
-      endDate: `${futureYear}-08-05 10:00:00`,
+      startDate: dcStart.toISOString().slice(0, 19),
+      endDate: dcEnd.toISOString().slice(0, 19),
       reason: 'Flight rescheduled',
     }),
   });
-  assert.equal(dcReqRes.status, 200);
+  assert.equal(dcReqRes.status, 200, await dcReqRes.clone().text());
 
   const dcApproveRes = await fetch(`${baseUrl}/reservations/${res1Json.reservationID}/date-change/approve`, {
     method: 'POST',
@@ -324,6 +344,8 @@ test('HTTP integration: client & staff password resets, email preferences, and t
   assert.equal(confirmRes.status, 200);
 
   // Second reservation to verify decline email
+  const start2 = new Date(start1.getTime() + 10 * 24 * 60 * 60 * 1000);
+  const end2 = new Date(start2.getTime() + 2 * 24 * 60 * 60 * 1000);
   const resCreate2 = await fetch(`${baseUrl}/client/account/reservations`, {
     method: 'POST',
     headers: {
@@ -332,11 +354,11 @@ test('HTTP integration: client & staff password resets, email preferences, and t
     },
     body: JSON.stringify({
       carID: carRows[0].carID,
-      startDate: `${futureYear}-09-10 10:00:00`,
-      endDate: `${futureYear}-09-12 10:00:00`,
+      startDate: start2.toISOString().slice(0, 19),
+      endDate: end2.toISOString().slice(0, 19),
     }),
   });
-  assert.equal(resCreate2.status, 201);
+  assert.equal(resCreate2.status, 201, await resCreate2.clone().text());
   const res2Json = (await resCreate2.json()) as { reservationID: number };
   createdReservationIds.push(res2Json.reservationID);
 
@@ -350,21 +372,15 @@ test('HTTP integration: client & staff password resets, email preferences, and t
   });
   assert.equal(declineRes.status, 200);
 
-  // Verification submission + approval notification, then opt-out + rejection skipped_opt_out
-  const [verInsert] = await pool.execute<ResultSetHeader>(
+  // Client opts out of booking/verification emails, then Passport verification rejection logs skipped_opt_out
+  const [ppInsert] = await pool.execute<ResultSetHeader>(
     `INSERT INTO verification (clientID, documentID, documentCountryID, documentType, isVerified)
-     VALUES (?, ?, ?, 'DrivingLicence', 0)`,
-    [tempClientId, `DL-TEST-${suffix}`, countryRows[0].countryID],
+     VALUES (?, ?, ?, 'Passport', 0)`,
+    [tempClientId, `PP-TEST-${suffix}`, countryRows[0].countryID],
   );
-  tempVerificationId = verInsert.insertId;
+  const ppVerificationId = ppInsert.insertId;
+  createdVerificationIds.push(ppVerificationId);
 
-  const approveVerRes = await fetch(`${baseUrl}/clients/documents/${tempVerificationId}/approve`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.equal(approveVerRes.status, 200);
-
-  // Client opts out of booking/verification emails
   const prefRes = await fetch(`${baseUrl}/client/account/preferences`, {
     method: 'PATCH',
     headers: {
@@ -375,7 +391,7 @@ test('HTTP integration: client & staff password resets, email preferences, and t
   });
   assert.equal(prefRes.status, 200);
 
-  const rejectVerRes = await fetch(`${baseUrl}/clients/documents/${tempVerificationId}/reject`, {
+  const rejectVerRes = await fetch(`${baseUrl}/clients/documents/${ppVerificationId}/reject`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',

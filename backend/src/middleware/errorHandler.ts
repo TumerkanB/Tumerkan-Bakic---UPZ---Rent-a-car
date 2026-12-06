@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { MulterError } from 'multer';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
 import { AppError } from '../errors/AppError.js';
@@ -81,6 +82,17 @@ export function errorHandler(
         code: 'VALIDATION_ERROR',
         message: 'Request validation failed',
         details: err.flatten(),
+      },
+    });
+    return;
+  }
+
+  if (err instanceof MulterError) {
+    const isTooLarge = err.code === 'LIMIT_FILE_SIZE';
+    res.status(isTooLarge ? 413 : 400).json({
+      error: {
+        code: isTooLarge ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR',
+        message: isTooLarge ? 'Uploaded file exceeds the 5 MB limit' : err.message,
       },
     });
     return;

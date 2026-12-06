@@ -6,6 +6,7 @@ import { env } from '../../config/env';
 import { useAuth } from '../../features/auth/AuthContext';
 import { Breadcrumbs } from '../ui/Breadcrumbs';
 import { GlobalSearchBar } from './GlobalSearchBar';
+import { NotificationsBell } from './NotificationsBell';
 
 export function AppLayout() {
   const { user, isAdmin, hasPermission, logout } = useAuth();
@@ -237,12 +238,15 @@ export function AppLayout() {
             Branch: <span className="text-slate-900">{user?.branchName ?? 'Head Office (All Branches)'}</span>
           </div>
           <GlobalSearchBar />
-          <div className="shrink-0 text-xs text-slate-500">
-            Signed in as{' '}
-            <Link to={ROUTES.PROFILE} className="font-medium text-slate-900 hover:text-blue-600 hover:underline">
-              {user?.username}
-            </Link>{' '}
-            ({user?.roleName})
+          <div className="flex shrink-0 items-center gap-3">
+            <NotificationsBell />
+            <div className="text-xs text-slate-500">
+              Signed in as{' '}
+              <Link to={ROUTES.PROFILE} className="font-medium text-slate-900 hover:text-blue-600 hover:underline">
+                {user?.username}
+              </Link>{' '}
+              ({user?.roleName})
+            </div>
           </div>
         </header>
 

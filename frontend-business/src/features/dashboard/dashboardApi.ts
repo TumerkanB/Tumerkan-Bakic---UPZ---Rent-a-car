@@ -126,8 +126,30 @@ export interface GlobalSearchResponse {
   }[];
 }
 
+export interface StaffNotificationItem {
+  id: string;
+  category: 'unconfirmed_booking' | 'date_change_request' | 'pending_verification' | 'overdue_rental';
+  severity: 'info' | 'warning' | 'danger' | 'success';
+  title: string;
+  description: string;
+  timestamp: string;
+  href: string;
+}
+
+export interface StaffNotificationsResponse {
+  counts: {
+    total: number;
+    unconfirmedBookings: number;
+    pendingDateChanges: number;
+    pendingVerifications: number;
+    overdueRentals: number;
+  };
+  items: StaffNotificationItem[];
+}
+
 export const dashboardApi = {
   getOverview: () => apiRequest<DashboardOverviewResponse>('/dashboard/overview'),
+  getNotifications: () => apiRequest<StaffNotificationsResponse>('/dashboard/notifications'),
   getRevenueReport: (from: string, to: string) =>
     apiRequest<{ data: BrandRevenueRow[] }>(`/dashboard/revenue?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   globalSearch: (q: string) =>

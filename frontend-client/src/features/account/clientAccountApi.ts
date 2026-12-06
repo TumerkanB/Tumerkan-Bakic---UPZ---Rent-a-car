@@ -276,3 +276,36 @@ export function requestClientDateChange(
     body: payload,
   });
 }
+
+export interface ClientNotificationItem {
+  id: string;
+  category:
+    | 'booking_confirmed'
+    | 'booking_declined'
+    | 'date_change_decision'
+    | 'verification_decision'
+    | 'upcoming_pickup'
+    | 'payment_due';
+  severity: 'info' | 'warning' | 'danger' | 'success';
+  title: string;
+  description: string;
+  timestamp: string;
+  href: string;
+  isRead: boolean;
+}
+
+export interface ClientNotificationsResponse {
+  unreadCount: number;
+  readAt: string | null;
+  items: ClientNotificationItem[];
+}
+
+export function fetchClientNotifications(): Promise<ClientNotificationsResponse> {
+  return apiRequest<ClientNotificationsResponse>('/client/account/notifications');
+}
+
+export function markClientNotificationsRead(): Promise<{ ok: true; readAt: string }> {
+  return apiRequest<{ ok: true; readAt: string }>('/client/account/notifications/read', {
+    method: 'POST',
+  });
+}

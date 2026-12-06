@@ -2,7 +2,12 @@ import { Router } from 'express';
 import multer from 'multer';
 import { BadRequestError } from '../../errors/AppError.js';
 import { authenticateClient } from '../../middleware/auth.js';
+import { createUploadLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  getClientNotifications,
+  markClientNotificationsRead,
+} from '../notifications/notifications.service.js';
 import { saveMediaFile } from '../uploads/storage.service.js';
 import {
   cancelClientReservationSchema,
@@ -55,11 +60,23 @@ const DOC_MIME_EXT: Record<string, string> = {
 
 export const clientAccountRouter = Router();
 
+const clientUploadLimiter = createUploadLimiter();
+
 clientAccountRouter.use(authenticateClient);
 
 clientAccountRouter.get('/', async (req, res) => {
   const data = await getClientAccountOverview(req.client!.clientID);
   res.json(data);
+});
+
+clientAccountRouter.get('/notifications', async (req, res) => {
+  const result = await getClientNotifications(req.client!.clientID);
+  res.json(result);
+});
+
+clientAccountRouter.post('/notifications/read', async (req, res) => {
+  const result = await markClientNotificationsRead(req.client!.clientID);
+  res.json(result);
 });
 
 clientAccountRouter.patch('/profile', validate({ body: updateProfileSchema }), async (req, res) => {
@@ -152,7 +169,7 @@ clientAccountRouter.post(
   },
 );
 
-clientAccountRouter.post('/upload-document', docUpload.single('file'), async (req, res) => {
+clientAccountRouter.post('/upload-document', clientUploadLimiter, docUpload.single('file'), async (req, res) => {
   const file = req.file;
   if (!file) {
     throw new BadRequestError('No file uploaded');
