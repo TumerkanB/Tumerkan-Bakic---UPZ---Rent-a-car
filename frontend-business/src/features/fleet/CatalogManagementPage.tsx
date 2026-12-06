@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, FolderTree, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { FileUploader } from '../../components/ui/FileUploader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
@@ -261,11 +262,63 @@ export function CatalogManagementPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Fleet Catalog</h1>
-        <p className="text-sm text-slate-500">
-          Manage manufacturers, brands, models, car categories, and bulk model imports.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Fleet Catalog</h1>
+          <p className="text-sm text-slate-500">
+            Manage manufacturers, brands, models, car categories, and bulk model imports.
+          </p>
+        </div>
+        {catalog && tab !== 'import' && (
+          tab === 'manufacturers' ? (
+            <ExportMenu
+              filename="manufacturers.csv"
+              title="Manufacturers"
+              rows={catalog.manufacturers}
+              columns={[
+                { header: 'ID', value: (m) => m.manufacturerID },
+                { header: 'Name', value: (m) => m.name },
+                { header: 'Brands', value: (m) => m.brandCount ?? 0 },
+              ]}
+            />
+          ) : tab === 'brands' ? (
+            <ExportMenu
+              filename="brands.csv"
+              title="Brands"
+              rows={catalog.brands}
+              columns={[
+                { header: 'ID', value: (b) => b.brandID },
+                { header: 'Brand', value: (b) => b.brandName },
+                { header: 'Manufacturer', value: (b) => b.manufacturerName },
+                { header: 'Models', value: (b) => b.modelCount ?? 0 },
+              ]}
+            />
+          ) : tab === 'categories' ? (
+            <ExportMenu
+              filename="car-categories.csv"
+              title="Car Categories"
+              rows={categories}
+              columns={[
+                { header: 'ID', value: (c) => c.categoryID },
+                { header: 'Category', value: (c) => c.categoryName },
+                { header: 'Deposit (EUR)', value: (c) => c.depositAmount },
+                { header: 'Description', value: (c) => c.description ?? '' },
+              ]}
+            />
+          ) : (
+            <ExportMenu
+              filename="vehicle-models.csv"
+              title="Vehicle Models"
+              rows={catalog.models}
+              columns={[
+                { header: 'ID', value: (m) => m.modelID },
+                { header: 'Model', value: (m) => m.modelName },
+                { header: 'Brand', value: (m) => m.brandName },
+                { header: 'Cars', value: (m) => m.carCount ?? 0 },
+              ]}
+            />
+          )
+        )}
       </div>
 
       <div className="flex gap-2 overflow-x-auto border-b border-slate-200">

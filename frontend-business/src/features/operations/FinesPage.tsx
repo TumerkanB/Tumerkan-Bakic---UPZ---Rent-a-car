@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
@@ -50,9 +51,27 @@ export function FinesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Traffic Fines &amp; Tolls</h1>
-        <p className="text-sm text-slate-500">Matched to reservations automatically by car and timestamp.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Traffic Fines &amp; Tolls</h1>
+          <p className="text-sm text-slate-500">Matched to reservations automatically by car and timestamp.</p>
+        </div>
+        <ExportMenu
+          filename="traffic-fines.csv"
+          title="Traffic Fines & Tolls"
+          rows={rows}
+          columns={[
+            { header: 'Fine #', value: (f) => f.fineID },
+            { header: 'Plate', value: (f) => f.plate },
+            { header: 'Type', value: (f) => f.fineType },
+            { header: 'Reference #', value: (f) => f.referenceNo ?? '' },
+            { header: 'Occurred At', value: (f) => f.occurredAt },
+            { header: 'Reservation #', value: (f) => f.reservationID ?? '' },
+            { header: 'Client', value: (f) => f.clientName ?? 'Unmatched' },
+            { header: 'Amount (EUR)', value: (f) => f.amount },
+            { header: 'Status', value: (f) => f.status },
+          ]}
+        />
       </div>
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-6">

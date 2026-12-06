@@ -1,8 +1,9 @@
-import { AlertTriangle, Calendar, Clock, CreditCard, LogOut, Search, Settings, Shield, User, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, CreditCard, Download, LogOut, Printer, Search, Settings, Shield, User, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ROUTES, STORAGE_KEYS } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
+import { exportClientCsv, printClientBooking, printClientPaymentReceipt } from '../../lib/exportPrint';
 import { checkClientAvailability, fetchGeo, type GeoResponse } from '../auth/clientAuthApi';
 import { useClientAuth } from '../auth/ClientAuthContext';
 import {
@@ -441,7 +442,7 @@ export function AccountPage() {
                     <option value="oldest">Oldest first</option>
                   </select>
 
-                  {(resSearch || resStatus || resPaymentStatus || resSort !== 'newest') && (
+                    {(resSearch || resStatus || resPaymentStatus || resSort !== 'newest') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -454,6 +455,36 @@ export function AccountPage() {
                       className="rounded-lg border border-slate-300 p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                     >
                       <X className="h-4 w-4" />
+                    </button>
+                  )}
+
+                  {filteredReservations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportClientCsv(
+                          'my-reservations.csv',
+                          ['Reservation #', 'Vehicle', 'Plate', 'Status', 'Start Date', 'End Date', 'Pick-up Branch', 'Drop-off', 'Total Due (EUR)', 'Paid (EUR)', 'Balance (EUR)'],
+                          filteredReservations.map((r) => [
+                            r.reservationID,
+                            `${r.brandName} ${r.modelName}`,
+                            r.plate,
+                            r.status === 'Pending' ? (r.confirmedAt ? 'Confirmed' : 'Awaiting Admin Confirmation') : r.status,
+                            r.startDate,
+                            r.endDate,
+                            r.pickupBranch,
+                            r.dropoffPlace,
+                            Number(r.totalDue ?? r.totalPrice ?? 0).toFixed(2),
+                            Number(r.paid ?? 0).toFixed(2),
+                            Number(r.balance ?? 0).toFixed(2),
+                          ]),
+                        )
+                      }
+                      title="Export reservations CSV"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      CSV
                     </button>
                   )}
                 </div>
@@ -534,6 +565,16 @@ export function AccountPage() {
                             Deposit held: €{Number(r.depositHeld).toFixed(2)}
                           </div>
                         )}
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => printClientBooking(r, data.profile)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Print booking
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -721,7 +762,34 @@ export function AccountPage() {
               />
 
               <div className="rounded-xl border border-slate-200 bg-white p-6">
-                <h2 className="text-sm font-semibold text-slate-900">Payment &amp; deposit history</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">Payment &amp; deposit history</h2>
+                  {data.payments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportClientCsv(
+                          'my-payments.csv',
+                          ['Receipt #', 'Reservation #', 'Type', 'Method', 'Amount', 'Currency', 'Base EUR', 'Paid At'],
+                          data.payments.map((p) => [
+                            p.receiptNumber,
+                            p.reservationID,
+                            p.paymentType,
+                            p.method,
+                            Number(p.amount).toFixed(2),
+                            p.currencyCode,
+                            Number(p.amountBase).toFixed(2),
+                            p.paidAt,
+                          ]),
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export CSV
+                    </button>
+                  )}
+                </div>
                 {data.payments.length === 0 ? (
                   <p className="mt-3 text-sm text-slate-500">No payments recorded yet.</p>
                 ) : (
@@ -734,7 +802,8 @@ export function AccountPage() {
                           <th className="py-2 pr-4">Type</th>
                           <th className="py-2 pr-4">Method</th>
                           <th className="py-2 pr-4">Amount</th>
-                          <th className="py-2">Date</th>
+                          <th className="py-2 pr-4">Date</th>
+                          <th className="py-2 text-right">Print</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -747,7 +816,18 @@ export function AccountPage() {
                             <td className="py-2.5 pr-4 font-medium text-slate-900">
                               {Number(p.amount).toFixed(2)} {p.currencyCode}
                             </td>
-                            <td className="py-2.5 text-xs text-slate-500">{formatDateTime(p.paidAt)}</td>
+                            <td className="py-2.5 pr-4 text-xs text-slate-500">{formatDateTime(p.paidAt)}</td>
+                            <td className="py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => printClientPaymentReceipt(p, data.profile)}
+                                title="Print receipt"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <Printer className="h-3.5 w-3.5" />
+                                Receipt
+                              </button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>

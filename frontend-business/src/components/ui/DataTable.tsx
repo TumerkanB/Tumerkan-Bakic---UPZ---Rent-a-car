@@ -1,5 +1,6 @@
-import { ArrowDown, ArrowUp, Download, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { ExportMenu } from './ExportMenu';
 
 export interface ColumnDef<T> {
   key: string;
@@ -28,6 +29,8 @@ interface DataTableProps<T> {
   searchPlaceholder?: string;
   filters?: ReactNode;
   exportFilename?: string;
+  exportTitle?: string;
+  onExportAll?: () => Promise<T[]>;
 }
 
 export function DataTable<T>({
@@ -49,28 +52,13 @@ export function DataTable<T>({
   searchPlaceholder = 'Search...',
   filters,
   exportFilename,
+  exportTitle,
+  onExportAll,
 }: DataTableProps<T>) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-  function handleExportCsv() {
-    const exportCols = columns.filter((c) => c.csvValue);
-    const headers = exportCols.map((c) => `"${c.header.replace(/"/g, '""')}"`).join(',');
-    const lines = rows.map((r) =>
-      exportCols
-        .map((c) => {
-          const val = c.csvValue?.(r) ?? '';
-          return `"${String(val).replace(/"/g, '""')}"`;
-        })
-        .join(','),
-    );
-    const blob = new Blob([[headers, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = exportFilename || 'export.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const exportColumns = columns
+    .filter((c) => c.csvValue)
+    .map((c) => ({ header: c.header, value: (r: T) => c.csvValue?.(r) ?? '' }));
 
   return (
     <div className="space-y-4">
@@ -92,15 +80,15 @@ export function DataTable<T>({
             {filters}
           </div>
 
-          {exportFilename && rows.length > 0 && (
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
+          {exportFilename && exportColumns.length > 0 && (
+            <ExportMenu
+              filename={exportFilename}
+              title={exportTitle}
+              columns={exportColumns}
+              rows={rows}
+              totalCount={total}
+              onFetchAll={onExportAll}
+            />
           )}
         </div>
       )}

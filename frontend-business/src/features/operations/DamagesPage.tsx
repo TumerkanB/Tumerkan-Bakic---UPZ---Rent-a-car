@@ -1,5 +1,6 @@
 import { CheckCircle2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
@@ -54,9 +55,26 @@ export function DamagesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Damage Reports</h1>
-        <p className="text-sm text-slate-500">Report vehicle damages, bill clients, and mark repairs complete.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Damage Reports</h1>
+          <p className="text-sm text-slate-500">Report vehicle damages, bill clients, and mark repairs complete.</p>
+        </div>
+        <ExportMenu
+          filename="damage-reports.csv"
+          title="Vehicle Damage Reports"
+          rows={rows}
+          columns={[
+            { header: 'Damage #', value: (d) => d.damageID },
+            { header: 'Plate', value: (d) => d.plate },
+            { header: 'Vehicle', value: (d) => `${d.brandName} ${d.modelName}` },
+            { header: 'Reservation #', value: (d) => d.reservationID ?? '' },
+            { header: 'Description', value: (d) => d.description },
+            { header: 'Repair Cost (EUR)', value: (d) => d.repairCost ?? '' },
+            { header: 'Status', value: (d) => (d.isRepaired === 1 ? 'Repaired' : 'Pending Repair') },
+            { header: 'Billed Charge #', value: (d) => d.billedChargeID ?? '' },
+          ]}
+        />
       </div>
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-5">

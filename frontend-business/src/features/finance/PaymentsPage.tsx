@@ -1,9 +1,12 @@
+import { Printer } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
+import { printPaymentReceipt } from '../../lib/printDocuments';
 import {
   fetchPayments,
   fetchPendingRefunds,
@@ -99,6 +102,21 @@ export function PaymentsPage() {
       render: (r) => <span className="text-xs text-slate-600">{r.receivedBy ?? '—'}</span>,
       csvValue: (r) => r.receivedBy,
     },
+    {
+      key: 'actions',
+      header: 'Receipt',
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => printPaymentReceipt(r)}
+          title="Print payment receipt"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <Printer className="h-3.5 w-3.5" />
+          Print
+        </button>
+      ),
+    },
   ];
 
   return (
@@ -163,6 +181,14 @@ export function PaymentsPage() {
         }}
         searchPlaceholder="Search receipt #, reference, or reservation #..."
         exportFilename="payments.csv"
+        exportTitle="Payments & Refunds Ledger"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchPayments({ page: p, pageSize: ps, q: q || undefined, paymentType: paymentType || undefined }).then(
+              (res) => ({ items: res.data, total: res.total }),
+            ),
+          )
+        }
         filters={
           <select
             value={paymentType}

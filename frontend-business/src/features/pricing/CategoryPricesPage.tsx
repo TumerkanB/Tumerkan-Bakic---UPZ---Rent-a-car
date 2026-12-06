@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { fetchCategories, type CategoryItem } from '../fleet/fleetApi';
@@ -204,20 +205,35 @@ export function CategoryPricesPage() {
       </form>
 
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
           <h2 className="text-sm font-semibold text-slate-900">Configured Category Rates</h2>
-          <select
-            value={filterCat}
-            onChange={(e) => setFilterCat(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-          >
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c.categoryID} value={c.categoryID}>
-                {c.categoryName}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2">
+            <select
+              value={filterCat}
+              onChange={(e) => setFilterCat(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            >
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c.categoryID} value={c.categoryID}>
+                  {c.categoryName}
+                </option>
+              ))}
+            </select>
+            <ExportMenu
+              filename="category-prices.csv"
+              title="Category Daily & Seasonal Pricing"
+              rows={prices}
+              columns={[
+                { header: 'Category', value: (p) => p.categoryName },
+                { header: 'Type', value: (p) => (p.isSeasonal ? 'Seasonal' : 'Base') },
+                { header: 'Season', value: (p) => p.seasonName ?? '' },
+                { header: 'Daily Rate (EUR)', value: (p) => p.dailyRate },
+                { header: 'Effective From', value: (p) => p.effectiveFrom },
+                { header: 'Effective To', value: (p) => p.effectiveTo ?? '' },
+              ]}
+            />
+          </div>
         </div>
 
         {loading ? (

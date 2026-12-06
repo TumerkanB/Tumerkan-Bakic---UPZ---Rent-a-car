@@ -1,13 +1,16 @@
-import { AlertTriangle, ArrowLeft, CheckCircle2, Eye, Trash2, Unlock, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Eye, Printer, Trash2, Unlock, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AddressForm } from '../../components/ui/AddressForm';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { FileUploader } from '../../components/ui/FileUploader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { ApiError, resolveMediaUrl } from '../../lib/apiClient';
+import { printClientSummary, printInvoiceDocument, printPaymentReceipt } from '../../lib/printDocuments';
+import { fetchInvoiceDetail } from '../finance/financeApi';
 import { fetchAllCountries, type AddressInput, type CountryRow } from '../reference/referenceApi';
 import {
   addVerification,
@@ -186,6 +189,14 @@ export function ClientDetailPage() {
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => printClientSummary(ws)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <Printer className="h-4 w-4" />
+          Print client statement
+        </button>
       </div>
 
       <div className="flex gap-2 overflow-x-auto border-b border-slate-200">
@@ -597,7 +608,23 @@ export function ClientDetailPage() {
       {tab === 'history' && (
         <div className="space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-semibold text-slate-900">Reservations</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">Reservations</h3>
+              <ExportMenu
+                filename={`client-${c.clientID}-reservations.csv`}
+                title={`${c.name} ${c.surname} Reservations`}
+                rows={ws.reservations}
+                columns={[
+                  { header: 'Reservation #', value: (r) => r.reservationID },
+                  { header: 'Vehicle', value: (r) => `${r.brandName} ${r.modelName}` },
+                  { header: 'Plate', value: (r) => r.plate },
+                  { header: 'Start Date', value: (r) => r.startDate },
+                  { header: 'End Date', value: (r) => r.endDate },
+                  { header: 'Status', value: (r) => r.status },
+                  { header: 'Total Due', value: (r) => r.totalDue ?? 0 },
+                ]}
+              />
+            </div>
             {ws.reservations.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500">No reservations.</p>
             ) : (
@@ -637,9 +664,24 @@ export function ClientDetailPage() {
                       <span>
                         {p.receiptNumber} · {p.paymentType} ({p.method})
                       </span>
-                      <strong>
-                        {Number(p.amount).toFixed(2)} {p.currencyCode}
-                      </strong>
+                      <div className="flex items-center gap-2">
+                        <strong>
+                          {Number(p.amount).toFixed(2)} {p.currencyCode}
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            printPaymentReceipt(
+                              { ...p, amountBase: p.amount, reference: null, receivedBy: null },
+                              { clientName: `${c.name} ${c.surname}` },
+                            )
+                          }
+                          title="Print receipt"
+                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                        >
+                          <Printer className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -662,6 +704,19 @@ export function ClientDetailPage() {
                           {Number(i.total).toFixed(2)} {i.currencyCode}
                         </strong>
                         <StatusBadge status={i.status} />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            fetchInvoiceDetail(i.invoiceID)
+                              .then((d) => printInvoiceDocument(d))
+                              .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to load invoice'))
+                          }
+                          title="Print individual invoice"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Printer className="h-3 w-3" />
+                          Print
+                        </button>
                       </div>
                     </div>
                   ))}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import { adminApi, type CarPriceAuditRow, type CategoryPriceAuditRow } from './adminApi';
 
 export function AuditLogsPage() {
@@ -38,21 +39,61 @@ export function AuditLogsPage() {
   }, [load]);
 
   const carCols: ColumnDef<CarPriceAuditRow>[] = [
-    { key: 'changedAt', header: 'Changed At', render: (r) => r.changedAt },
-    { key: 'car', header: 'Vehicle', render: (r) => `${r.licensePlate ?? `#${r.carID}`} (${r.brandName ?? ''} ${r.modelName ?? ''})` },
-    { key: 'action', header: 'Action', render: (r) => r.actionType },
-    { key: 'old', header: 'Old Rate', render: (r) => (r.oldDailyRate ? `${r.oldDailyRate} EUR` : '—') },
-    { key: 'new', header: 'New Rate', render: (r) => (r.newDailyRate ? `${r.newDailyRate} EUR` : '—') },
-    { key: 'user', header: 'Changed By', render: (r) => r.changedByUsername ?? r.changedBy },
+    { key: 'changedAt', header: 'Changed At', render: (r) => r.changedAt, csvValue: (r) => r.changedAt },
+    {
+      key: 'car',
+      header: 'Vehicle',
+      render: (r) => `${r.licensePlate ?? `#${r.carID}`} (${r.brandName ?? ''} ${r.modelName ?? ''})`,
+      csvValue: (r) => `${r.licensePlate ?? `#${r.carID}`} (${r.brandName ?? ''} ${r.modelName ?? ''})`,
+    },
+    { key: 'action', header: 'Action', render: (r) => r.actionType, csvValue: (r) => r.actionType },
+    {
+      key: 'old',
+      header: 'Old Rate',
+      render: (r) => (r.oldDailyRate ? `${r.oldDailyRate} EUR` : '—'),
+      csvValue: (r) => r.oldDailyRate ?? '',
+    },
+    {
+      key: 'new',
+      header: 'New Rate',
+      render: (r) => (r.newDailyRate ? `${r.newDailyRate} EUR` : '—'),
+      csvValue: (r) => r.newDailyRate ?? '',
+    },
+    {
+      key: 'user',
+      header: 'Changed By',
+      render: (r) => r.changedByUsername ?? r.changedBy,
+      csvValue: (r) => r.changedByUsername ?? r.changedBy,
+    },
   ];
 
   const catCols: ColumnDef<CategoryPriceAuditRow>[] = [
-    { key: 'changedAt', header: 'Changed At', render: (r) => r.changedAt },
-    { key: 'category', header: 'Category', render: (r) => r.categoryName ?? `#${r.categoryID}` },
-    { key: 'action', header: 'Action', render: (r) => r.actionType },
-    { key: 'old', header: 'Old Rate', render: (r) => (r.oldDailyRate ? `${r.oldDailyRate} EUR` : '—') },
-    { key: 'new', header: 'New Rate', render: (r) => (r.newDailyRate ? `${r.newDailyRate} EUR` : '—') },
-    { key: 'user', header: 'Changed By', render: (r) => r.changedByUsername ?? r.changedBy },
+    { key: 'changedAt', header: 'Changed At', render: (r) => r.changedAt, csvValue: (r) => r.changedAt },
+    {
+      key: 'category',
+      header: 'Category',
+      render: (r) => r.categoryName ?? `#${r.categoryID}`,
+      csvValue: (r) => r.categoryName ?? `#${r.categoryID}`,
+    },
+    { key: 'action', header: 'Action', render: (r) => r.actionType, csvValue: (r) => r.actionType },
+    {
+      key: 'old',
+      header: 'Old Rate',
+      render: (r) => (r.oldDailyRate ? `${r.oldDailyRate} EUR` : '—'),
+      csvValue: (r) => r.oldDailyRate ?? '',
+    },
+    {
+      key: 'new',
+      header: 'New Rate',
+      render: (r) => (r.newDailyRate ? `${r.newDailyRate} EUR` : '—'),
+      csvValue: (r) => r.newDailyRate ?? '',
+    },
+    {
+      key: 'user',
+      header: 'Changed By',
+      render: (r) => r.changedByUsername ?? r.changedBy,
+      csvValue: (r) => r.changedByUsername ?? r.changedBy,
+    },
   ];
 
   return (
@@ -98,6 +139,16 @@ export function AuditLogsPage() {
           loading={loading}
           search={search}
           searchPlaceholder="Search plate, model, or user..."
+          exportFilename="car-price-audit.csv"
+          exportTitle="Car Price Audit Log"
+          onExportAll={() =>
+            fetchAllPaged((p, ps) =>
+              adminApi.listCarPriceAudit({ page: p, pageSize: ps, q: search }).then((res) => ({
+                items: res.data,
+                total: res.pagination.total,
+              })),
+            )
+          }
           onSearchChange={(v) => {
             setSearch(v);
             setPage(1);
@@ -115,6 +166,16 @@ export function AuditLogsPage() {
           loading={loading}
           search={search}
           searchPlaceholder="Search category or user..."
+          exportFilename="category-price-audit.csv"
+          exportTitle="Category Price Audit Log"
+          onExportAll={() =>
+            fetchAllPaged((p, ps) =>
+              adminApi.listCategoryPriceAudit({ page: p, pageSize: ps, q: search }).then((res) => ({
+                items: res.data,
+                total: res.pagination.total,
+              })),
+            )
+          }
           onSearchChange={(v) => {
             setSearch(v);
             setPage(1);

@@ -6,6 +6,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import {
   createBranch,
   deleteBranch,
@@ -270,6 +271,19 @@ export function BranchesPage() {
           </select>
         }
         exportFilename="branches.csv"
+        exportTitle="Branches"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchBranchesAdmin({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              isActive: activeFilter || undefined,
+              sort,
+              order,
+            }).then((res) => ({ items: res.data, total: res.total })),
+          )
+        }
       />
 
       {modalOpen && (

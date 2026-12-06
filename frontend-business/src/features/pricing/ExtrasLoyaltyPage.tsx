@@ -1,6 +1,7 @@
 import { Edit2, Plus, Power, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { pricingApi, type LoyaltyTierRow, type RentalExtraRow } from './pricingApi';
@@ -94,11 +95,38 @@ export function ExtrasLoyaltyPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Extras &amp; Loyalty Tiers</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Manage add-on rental extras (GPS, child seats, etc.) and client loyalty discount tiers.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Extras &amp; Loyalty Tiers</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Manage add-on rental extras (GPS, child seats, etc.) and client loyalty discount tiers.
+          </p>
+        </div>
+        {tab === 'extras' ? (
+          <ExportMenu
+            filename="rental-extras.csv"
+            title="Rental Extras"
+            rows={extras}
+            columns={[
+              { header: 'Name', value: (ex) => ex.extraName },
+              { header: 'Billing', value: (ex) => ex.pricingType },
+              { header: 'Unit Price (EUR)', value: (ex) => ex.unitPrice },
+              { header: 'Status', value: (ex) => (ex.isActive ? 'Active' : 'Inactive') },
+            ]}
+          />
+        ) : (
+          <ExportMenu
+            filename="loyalty-tiers.csv"
+            title="Loyalty Discount Tiers"
+            rows={tiers}
+            columns={[
+              { header: 'Tier', value: (t) => t.tierName },
+              { header: 'Min Completed Rentals', value: (t) => t.minCompletedRentals },
+              { header: 'Discount (%)', value: (t) => t.discountPercent },
+              { header: 'Status', value: (t) => (t.isActive ? 'Active' : 'Inactive') },
+            ]}
+          />
+        )}
       </div>
 
       <div className="flex gap-2 border-b border-slate-200">

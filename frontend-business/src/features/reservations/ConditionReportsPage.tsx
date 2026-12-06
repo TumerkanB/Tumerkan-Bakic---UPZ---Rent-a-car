@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { fetchConditionReports } from './reservationsApi';
 
@@ -18,9 +19,27 @@ export function ConditionReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Condition Reports</h1>
-        <p className="text-sm text-slate-500">Immutable pick-up and return vehicle inspection records.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Condition Reports</h1>
+          <p className="text-sm text-slate-500">Immutable pick-up and return vehicle inspection records.</p>
+        </div>
+        <ExportMenu
+          filename="condition-reports.csv"
+          title="Vehicle Condition Reports"
+          rows={rows}
+          columns={[
+            { header: 'Reservation #', value: (r) => r.reservationID },
+            { header: 'Stage', value: (r) => r.stage },
+            { header: 'Vehicle', value: (r) => `${r.brandName} ${r.modelName}` },
+            { header: 'Plate', value: (r) => r.plate },
+            { header: 'Mileage (km)', value: (r) => r.mileage },
+            { header: 'Fuel (%)', value: (r) => r.fuelPercent },
+            { header: 'Clean', value: (r) => (r.isClean === 1 ? 'Yes' : 'No') },
+            { header: 'Photos', value: (r) => r.photoCount },
+            { header: 'Recorded At', value: (r) => r.recordedAt },
+          ]}
+        />
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">

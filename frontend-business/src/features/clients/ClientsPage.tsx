@@ -6,6 +6,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import type { AddressInput } from '../reference/referenceApi';
 import { createClientAdmin, fetchClients, type ClientListRow } from './clientsApi';
 
@@ -244,6 +245,21 @@ export function ClientsPage() {
         }}
         searchPlaceholder="Search name, email, username, phone..."
         exportFilename="clients.csv"
+        exportTitle="Clients Directory"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchClients({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              isActive: isActive || undefined,
+              verifiedLicence: verifiedLicence || undefined,
+              locked: locked || undefined,
+              sort,
+              order,
+            }).then((res) => ({ items: res.data, total: res.total })),
+          )
+        }
         filters={
           <>
             <select

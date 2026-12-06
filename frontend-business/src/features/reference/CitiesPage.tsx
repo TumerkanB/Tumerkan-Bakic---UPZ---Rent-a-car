@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import {
   createCity,
   deleteCity,
@@ -203,6 +204,19 @@ export function CitiesPage() {
           </select>
         }
         exportFilename="cities.csv"
+        exportTitle="Cities"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchCities({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              countryID: countryFilter ? Number(countryFilter) : undefined,
+              sort,
+              order,
+            }).then((res) => ({ items: res.data, total: res.total })),
+          )
+        }
       />
 
       {modalOpen && (

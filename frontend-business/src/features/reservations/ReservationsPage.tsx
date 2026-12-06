@@ -6,6 +6,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import { useAuth } from '../auth/AuthContext';
 import { fetchBranches, type BranchItem } from '../fleet/fleetApi';
 import { confirmReservation, fetchReservations, type ReservationListRow } from './reservationsApi';
@@ -257,6 +258,24 @@ export function ReservationsPage() {
         }}
         searchPlaceholder="Search #, client, email, plate..."
         exportFilename="reservations.csv"
+        exportTitle="Reservations"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchReservations({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              status: status || undefined,
+              confirmed: confirmed || undefined,
+              dateChangePending,
+              branchID: branchID ? Number(branchID) : undefined,
+              overdue,
+              unpaid,
+              sort,
+              order,
+            }).then((res) => ({ items: res.data, total: res.total })),
+          )
+        }
         filters={
           <>
             <select

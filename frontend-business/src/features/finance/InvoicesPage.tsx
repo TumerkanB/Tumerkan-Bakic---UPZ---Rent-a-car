@@ -5,6 +5,8 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { exportToJson, fetchAllPaged } from '../../lib/exportUtils';
+import { printInvoiceDocument } from '../../lib/printDocuments';
 import {
   fetchInvoiceDetail,
   fetchInvoices,
@@ -89,6 +91,12 @@ export function InvoicesPage() {
       csvValue: (r) => r.total,
     },
     {
+      key: 'issuedAt',
+      header: 'Issued',
+      render: (r) => <span className="text-xs text-slate-600">{new Date(r.issuedAt).toLocaleDateString()}</span>,
+      csvValue: (r) => r.issuedAt,
+    },
+    {
       key: 'status',
       header: 'Status',
       render: (r) => <StatusBadge status={r.status} />,
@@ -98,21 +106,36 @@ export function InvoicesPage() {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() =>
-            fetchInvoiceDetail(r.invoiceID)
-              .then((d) => {
-                setDetail(d);
-                setVoidReason('');
-              })
-              .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed'))
-          }
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          View / Print
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              fetchInvoiceDetail(r.invoiceID)
+                .then((d) => {
+                  setDetail(d);
+                  setVoidReason('');
+                })
+                .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed'))
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            View
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              fetchInvoiceDetail(r.invoiceID)
+                .then((d) => printInvoiceDocument(d))
+                .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to prepare print'))
+            }
+            title="Print individual invoice"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Print
+          </button>
+        </div>
       ),
     },
   ];
@@ -177,6 +200,14 @@ export function InvoicesPage() {
         }}
         searchPlaceholder="Search invoice #, customer, or reservation #..."
         exportFilename="invoices.csv"
+        exportTitle="Invoices & Credit Notes"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchInvoices({ page: p, pageSize: ps, q: q || undefined, invoiceStatus: status || undefined }).then(
+              (res) => ({ items: res.data, total: res.total }),
+            ),
+          )
+        }
         filters={
           <select
             value={status}
@@ -209,8 +240,15 @@ export function InvoicesPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+                  onClick={() => exportToJson(`${detail.invoice.invoiceNumber}.json`, detail)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Export JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printInvoiceDocument(detail)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   Print / PDF

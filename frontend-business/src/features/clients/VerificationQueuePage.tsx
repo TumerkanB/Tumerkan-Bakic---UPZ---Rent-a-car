@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Eye, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError, resolveMediaUrl } from '../../lib/apiClient';
@@ -58,9 +59,27 @@ export function VerificationQueuePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Document Verification Queue</h1>
-        <p className="text-sm text-slate-500">Review, inspect scans, and approve or revoke client driving licences and IDs.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Document Verification Queue</h1>
+          <p className="text-sm text-slate-500">Review, inspect scans, and approve or revoke client driving licences and IDs.</p>
+        </div>
+        <ExportMenu
+          filename={`verifications-${statusTab}.csv`}
+          title={`Verification Documents (${statusTab})`}
+          rows={docs}
+          columns={[
+            { header: 'Client', value: (d) => d.clientName },
+            { header: 'Email', value: (d) => d.email },
+            { header: 'Type', value: (d) => d.documentType },
+            { header: 'Document #', value: (d) => d.documentID },
+            { header: 'Country', value: (d) => d.documentCountry ?? '' },
+            { header: 'Issue Date', value: (d) => d.issueDate ?? '' },
+            { header: 'Expiry Date', value: (d) => d.expiryDate ?? '' },
+            { header: 'Status', value: (d) => (d.isVerified === 1 ? 'Verified' : 'Pending') },
+            { header: 'Verified By', value: (d) => d.verifiedBy ?? '' },
+          ]}
+        />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

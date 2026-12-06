@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { fetchCars, type CarItem } from '../fleet/fleetApi';
@@ -58,9 +59,24 @@ export function MaintenancePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Maintenance &amp; Service Due</h1>
-        <p className="text-sm text-slate-500">Log vehicle service records and monitor compliance warnings.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Maintenance &amp; Service Due</h1>
+          <p className="text-sm text-slate-500">Log vehicle service records and monitor compliance warnings.</p>
+        </div>
+        <ExportMenu
+          filename="maintenance-records.csv"
+          title="Vehicle Maintenance Records"
+          rows={records}
+          columns={[
+            { header: 'Date', value: (m) => m.serviceDate },
+            { header: 'Plate', value: (m) => m.plate },
+            { header: 'Type', value: (m) => m.serviceType },
+            { header: 'Mileage (km)', value: (m) => m.mileage },
+            { header: 'Cost (EUR)', value: (m) => m.cost },
+            { header: 'Notes', value: (m) => m.description ?? '' },
+          ]}
+        />
       </div>
 
       {serviceDue.length > 0 && (

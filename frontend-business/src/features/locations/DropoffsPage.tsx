@@ -6,6 +6,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import {
   createDropoff,
   deleteDropoff,
@@ -287,6 +288,19 @@ export function DropoffsPage() {
           </select>
         }
         exportFilename="dropoff-locations.csv"
+        exportTitle="Drop-off Locations"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchDropoffsAdmin({
+              page: p,
+              pageSize: ps,
+              q: q || undefined,
+              branchID: branchFilter ? Number(branchFilter) : undefined,
+              sort,
+              order,
+            }).then((res) => ({ items: res.data, total: res.total })),
+          )
+        }
       />
 
       {modalOpen && (

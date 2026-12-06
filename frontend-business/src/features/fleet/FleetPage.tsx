@@ -7,6 +7,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { ROUTES } from '../../config/constants';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import { useAuth } from '../auth/AuthContext';
 import {
   deleteCar,
@@ -256,6 +257,25 @@ export function FleetPage() {
         }}
         searchPlaceholder="Search plate, brand, model..."
         exportFilename="fleet.csv"
+        exportTitle="Fleet Vehicles"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchCars({
+              page: p,
+              pageSize: ps,
+              sort,
+              order,
+              search: search || undefined,
+              status: status || undefined,
+              branchID: branchID ? Number(branchID) : undefined,
+              categoryID: categoryID ? Number(categoryID) : undefined,
+              brandID: brandID ? Number(brandID) : undefined,
+              fuelType: fuelType || undefined,
+              transmission: transmission || undefined,
+              expiringSoon,
+            }).then((res) => ({ items: res.items, total: res.pagination.total })),
+          )
+        }
         filters={
           <>
             {user?.branchID === null && (

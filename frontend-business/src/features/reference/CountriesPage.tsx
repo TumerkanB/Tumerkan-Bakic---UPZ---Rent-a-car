@@ -5,6 +5,7 @@ import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { FileUploader } from '../../components/ui/FileUploader';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import {
   createCountry,
   deleteCountry,
@@ -210,6 +211,15 @@ export function CountriesPage() {
         }}
         searchPlaceholder="Search country, ISO, or phone code..."
         exportFilename="countries.csv"
+        exportTitle="Countries"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            fetchCountries({ page: p, pageSize: ps, q: q || undefined, sort, order }).then((res) => ({
+              items: res.data,
+              total: res.total,
+            })),
+          )
+        }
       />
 
       {modalOpen && (

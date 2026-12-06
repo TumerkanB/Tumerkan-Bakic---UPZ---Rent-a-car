@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import { fetchCategories, type CategoryItem } from '../fleet/fleetApi';
 import { pricingApi, type PromoCodeRow } from './pricingApi';
 
@@ -139,18 +140,30 @@ export function PromosPage() {
   }
 
   const columns: ColumnDef<PromoCodeRow>[] = [
-    { key: 'code', header: 'Code', render: (r) => <span className="font-mono font-semibold text-slate-900">{r.code}</span> },
+    {
+      key: 'code',
+      header: 'Code',
+      render: (r) => <span className="font-mono font-semibold text-slate-900">{r.code}</span>,
+      csvValue: (r) => r.code,
+    },
     {
       key: 'discount',
       header: 'Discount',
       render: (r) => (r.discountType === 'Percent' ? `${r.discountValue}%` : `${r.discountValue} EUR`),
+      csvValue: (r) => (r.discountType === 'Percent' ? `${r.discountValue}%` : `${r.discountValue} EUR`),
     },
-    { key: 'validity', header: 'Validity', render: (r) => `${r.validFrom} → ${r.validTo}` },
-    { key: 'category', header: 'Category', render: (r) => r.categoryName ?? 'All' },
+    {
+      key: 'validity',
+      header: 'Validity',
+      render: (r) => `${r.validFrom} → ${r.validTo}`,
+      csvValue: (r) => `${r.validFrom} to ${r.validTo}`,
+    },
+    { key: 'category', header: 'Category', render: (r) => r.categoryName ?? 'All', csvValue: (r) => r.categoryName ?? 'All' },
     {
       key: 'uses',
       header: 'Uses',
       render: (r) => `${r.timesUsed} / ${r.maxUses ?? '∞'}`,
+      csvValue: (r) => `${r.timesUsed} / ${r.maxUses ?? 'Unlimited'}`,
     },
     {
       key: 'status',
@@ -164,6 +177,7 @@ export function PromosPage() {
           {r.isActive ? 'Active' : 'Inactive'}
         </span>
       ),
+      csvValue: (r) => (r.isActive ? 'Active' : 'Inactive'),
     },
     {
       key: 'actions',
@@ -350,6 +364,16 @@ export function PromosPage() {
         loading={loading}
         search={search}
         searchPlaceholder="Search promo code or description..."
+        exportFilename="promo-codes.csv"
+        exportTitle="Promo Codes"
+        onExportAll={() =>
+          fetchAllPaged((p, ps) =>
+            pricingApi.listPromos({ page: p, pageSize: ps, q: search, isActive: activeFilter }).then((res) => ({
+              items: res.data,
+              total: res.pagination.total,
+            })),
+          )
+        }
         onSearchChange={(v) => {
           setSearch(v);
           setPage(1);

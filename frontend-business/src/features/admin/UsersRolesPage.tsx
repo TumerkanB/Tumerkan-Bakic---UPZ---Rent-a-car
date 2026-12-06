@@ -1,8 +1,10 @@
 import { Edit2, KeyRound, Plus, Unlock } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, type ColumnDef } from '../../components/ui/DataTable';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
+import { fetchAllPaged } from '../../lib/exportUtils';
 import { fetchBranches, type BranchItem } from '../fleet/fleetApi';
 import { adminApi, type PermissionRow, type RoleRow, type StaffUserRow } from './adminApi';
 
@@ -138,10 +140,20 @@ export function UsersRolesPage() {
   }
 
   const columns: ColumnDef<StaffUserRow>[] = [
-    { key: 'username', header: 'Username', render: (u) => <span className="font-medium text-slate-900">{u.username}</span> },
-    { key: 'email', header: 'Email', render: (u) => u.email },
-    { key: 'role', header: 'Role', render: (u) => u.roleName },
-    { key: 'branch', header: 'Branch', render: (u) => u.branchName ?? 'Head Office' },
+    {
+      key: 'username',
+      header: 'Username',
+      render: (u) => <span className="font-medium text-slate-900">{u.username}</span>,
+      csvValue: (u) => u.username,
+    },
+    { key: 'email', header: 'Email', render: (u) => u.email, csvValue: (u) => u.email },
+    { key: 'role', header: 'Role', render: (u) => u.roleName, csvValue: (u) => u.roleName },
+    {
+      key: 'branch',
+      header: 'Branch',
+      render: (u) => u.branchName ?? 'Head Office',
+      csvValue: (u) => u.branchName ?? 'Head Office',
+    },
     {
       key: 'status',
       header: 'Status',
@@ -157,8 +169,14 @@ export function UsersRolesPage() {
           )}
         </div>
       ),
+      csvValue: (u) => `${u.isActive ? 'Active' : 'Inactive'}${u.lockedUntil ? ' (Locked)' : ''}`,
     },
-    { key: 'lastLogin', header: 'Last Login', render: (u) => u.lastLoginAt ?? 'Never' },
+    {
+      key: 'lastLogin',
+      header: 'Last Login',
+      render: (u) => u.lastLoginAt ?? 'Never',
+      csvValue: (u) => u.lastLoginAt ?? 'Never',
+    },
     {
       key: 'actions',
       header: 'Actions',
@@ -316,6 +334,16 @@ export function UsersRolesPage() {
             loading={loading}
             search={search}
             searchPlaceholder="Search username or email..."
+            exportFilename="staff-users.csv"
+            exportTitle="Staff Users"
+            onExportAll={() =>
+              fetchAllPaged((p, ps) =>
+                adminApi.listUsers({ page: p, pageSize: ps, q: search }).then((res) => ({
+                  items: res.data,
+                  total: res.pagination.total,
+                })),
+              )
+            }
             onSearchChange={(v) => {
               setSearch(v);
               setPage(1);
@@ -324,7 +352,25 @@ export function UsersRolesPage() {
           />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <ExportMenu
+              filename="role-permissions.csv"
+              title="Roles & Permissions Matrix"
+              rows={permissions}
+              columns={[
+                { header: 'Permission', value: (perm) => perm.permissionName },
+                ...roles.map((role) => ({
+                  header: role.roleName,
+                  value: (perm: PermissionRow) =>
+                    mappings.some((m) => m.roleID === role.roleID && m.permissionID === perm.permissionID)
+                      ? 'Yes'
+                      : 'No',
+                })),
+              ]}
+            />
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
               <tr>
@@ -357,6 +403,7 @@ export function UsersRolesPage() {
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { Save } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { adminApi, type TaxRuleRow } from './adminApi';
@@ -52,11 +53,23 @@ export function TaxRulesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Tax Rules</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Configure tax labels and rates applied per reservation charge category.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Tax Rules</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Configure tax labels and rates applied per reservation charge category.
+          </p>
+        </div>
+        <ExportMenu
+          filename="tax-rules.csv"
+          title="Tax Rules"
+          rows={rows}
+          columns={[
+            { header: 'Charge Type', value: (r) => r.appliesTo },
+            { header: 'Tax Name', value: (r) => r.taxName },
+            { header: 'Rate (%)', value: (r) => r.ratePercent },
+          ]}
+        />
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">

@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useToast } from '../../components/ui/ToastContext';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { ROUTES } from '../../config/constants';
 import { apiRequest, ApiError } from '../../lib/apiClient';
 import { useAuth } from '../auth/AuthContext';
@@ -507,6 +508,17 @@ export function DashboardPage() {
               >
                 Run
               </button>
+              <ExportMenu
+                filename={`revenue-report-${revFrom}-to-${revTo}.csv`}
+                title={`Revenue Report (${revFrom} to ${revTo})`}
+                rows={revRows}
+                columns={[
+                  { header: 'Brand', value: (r) => r.brandName },
+                  { header: 'Rentals', value: (r) => r.totalReservations },
+                  { header: 'Rental Revenue (EUR)', value: (r) => r.totalRevenue },
+                  { header: 'Extra Charges (EUR)', value: (r) => r.extraCharges },
+                ]}
+              />
             </div>
           </div>
 
@@ -541,7 +553,20 @@ export function DashboardPage() {
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Top Brands (All-Time)</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Top Brands (All-Time)</h2>
+            <ExportMenu
+              filename="top-brands-revenue.csv"
+              title="Top Brands Revenue"
+              rows={overview?.topBrands ?? []}
+              columns={[
+                { header: 'Brand', value: (b) => b.brandName },
+                { header: 'Total Rentals', value: (b) => b.totalReservations },
+                { header: 'Total Revenue (EUR)', value: (b) => b.totalRevenue },
+                { header: 'Extra Charges (EUR)', value: (b) => b.extraCharges },
+              ]}
+            />
+          </div>
           {!overview?.topBrands.length ? (
             <p className="text-xs text-slate-500">No completed brand revenue yet.</p>
           ) : (

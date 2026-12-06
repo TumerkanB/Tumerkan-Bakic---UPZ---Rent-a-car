@@ -1,6 +1,7 @@
 import { Edit2, Plus, Power, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ExportMenu } from '../../components/ui/ExportMenu';
 import { useToast } from '../../components/ui/ToastContext';
 import { ApiError } from '../../lib/apiClient';
 import { adminApi, type CurrencyRow } from './adminApi';
@@ -66,11 +67,25 @@ export function CurrenciesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Currencies</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Manage accepted currencies and exchange rates relative to the base currency (EUR).
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Currencies</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Manage accepted currencies and exchange rates relative to the base currency (EUR).
+          </p>
+        </div>
+        <ExportMenu
+          filename="currencies.csv"
+          title="Currencies"
+          rows={rows}
+          columns={[
+            { header: 'Code', value: (c) => c.currencyCode },
+            { header: 'Name', value: (c) => c.currencyName },
+            { header: 'Rate to Base', value: (c) => c.exchangeRateToBase },
+            { header: 'Base', value: (c) => (c.isBase ? 'Yes' : 'No') },
+            { header: 'Status', value: (c) => (c.isActive ? 'Active' : 'Inactive') },
+          ]}
+        />
       </div>
 
       <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-5">
